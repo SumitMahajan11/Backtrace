@@ -221,7 +221,7 @@ def test_exact_statuses_and_gap_rule(guided_repo_fixture):
 
 def test_info_icon_popover_touch_and_button():
     """6. The (i) info icons are click-to-open popovers using button element and aria-expanded."""
-    with open("app/ui/components.py", "r", encoding="utf-8") as f:
+    with open("app/frontend1/components.py", "r", encoding="utf-8") as f:
         src = f.read()
 
     # Button element with aria-expanded="false" and click handler
@@ -242,7 +242,7 @@ def test_code_pane_60vh_and_self_hosted_highlightjs():
     assert os.path.getsize("static/highlight.min.js") > 50000, "highlight.min.js too small!"
 
     # Check components.py loads local files, not CDN
-    with open("app/ui/components.py", "r", encoding="utf-8") as f:
+    with open("app/frontend1/components.py", "r", encoding="utf-8") as f:
         comps = f.read()
     assert 'src="/static/highlight.min.js"' in comps
     assert 'href="/static/highlight.min.css"' in comps
