@@ -30,6 +30,10 @@ def test_docker_compose_nginx_has_profile_opt_in():
     assert "nginx" in nginx["profiles"], "nginx service profile must be 'nginx'"
 
 
+@pytest.mark.skipif(
+    not (Path(__file__).resolve().parent.parent / ".env").exists(),
+    reason=".env does not exist",
+)
 def test_env_has_all_required_compose_and_app_keys():
     root = Path(__file__).resolve().parent.parent
     env_content = (root / ".env").read_text(encoding="utf-8")
@@ -54,6 +58,10 @@ def test_env_has_all_required_compose_and_app_keys():
         assert key in env_keys, f"Missing required key {key} in single source of truth .env"
 
 
+@pytest.mark.skipif(
+    not (Path(__file__).resolve().parent.parent / ".env.production").exists(),
+    reason=".env.production does not exist",
+)
 def test_env_production_has_no_duplicate_secrets():
     root = Path(__file__).resolve().parent.parent
     prod_env_path = root / ".env.production"

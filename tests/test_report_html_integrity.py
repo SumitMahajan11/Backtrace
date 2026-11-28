@@ -92,6 +92,7 @@ def test_quiz_tab_and_milestone_quiz_playwright(tmp_path, four_milestone_fixture
     Click an option, press Check in both places (milestone pane and Quiz tab),
     and verify the score appears in the right place without cross-contamination.
     """
+    pytest.importorskip("playwright")
     from playwright.sync_api import sync_playwright
 
     html = four_milestone_fixture_report

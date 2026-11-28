@@ -370,6 +370,7 @@ def test_sample_chip_and_search_filter_playwright(tmp_path):
     1. Clicking the sample chip fills the #repo-url-input.
     2. Typing in #repo-search-input dynamically filters rows client-side.
     """
+    pytest.importorskip("playwright")
     from playwright.sync_api import sync_playwright
 
     user = UserModel(id=1, github_id=1, github_username="tester", email="test@example.com")

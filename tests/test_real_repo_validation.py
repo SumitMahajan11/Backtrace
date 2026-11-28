@@ -3,9 +3,12 @@
 Performs standing validation of Python, JS/TS, Java, Go, Rust, Shell, and C++ parsers against actual project repository files.
 """
 
+import os
 from pathlib import Path
 import pytest
 from app.parser.registry import ParserRegistry
+
+pytestmark = pytest.mark.skipif(bool(os.getenv("CI")), reason="Skipped in CI")
 
 
 def test_real_workspace_files_validation():

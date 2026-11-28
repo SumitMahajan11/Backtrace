@@ -3521,6 +3521,7 @@ def test_progress_page_real_server_phase_names_playwright(test_db):
       - window.__x is undefined
       - There is no pageerror
     """
+    pytest.importorskip("playwright")
     import socket
     import threading
     import time
@@ -3662,6 +3663,7 @@ def test_dashboard_status_pill_single_line_height_1440_playwright(test_db):
     Playwright test at 1440px viewport asserting that every .status-pill
     in the dashboard table has a single-line height (<= 32px).
     """
+    pytest.importorskip("playwright")
     import socket
     import threading
     import time
