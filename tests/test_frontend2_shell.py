@@ -5,6 +5,7 @@ import threading
 import time
 import pytest
 import uvicorn
+pytest.importorskip("playwright")
 from playwright.sync_api import sync_playwright
 from starlette.testclient import TestClient
 from sqlalchemy import create_engine
