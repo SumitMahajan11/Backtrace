@@ -168,6 +168,7 @@ def test_dev_login_returns_404_under_default_settings(tmp_path):
 
     env = dict(os.environ)
     env.pop("ENVIRONMENT", None)
+    env.pop("PYTEST_CURRENT_TEST", None)
     repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
     current_pythonpath = env.get("PYTHONPATH", "")
     env["PYTHONPATH"] = f"{repo_root}{os.pathsep}{current_pythonpath}" if current_pythonpath else repo_root
@@ -180,7 +181,7 @@ def test_dev_login_returns_404_under_default_settings(tmp_path):
     env.setdefault("STRIPE_SECRET_KEY", "sk_live_mock_prod_key_123456789012345")
     env.setdefault("STRIPE_WEBHOOK_SECRET", "whsec_mock_prod_webhook_secret_1234567890")
     env.setdefault("STRIPE_PRICE_ID_PRO", "price_mock_prod_price_id_1234567890")
-    env["DATABASE_URL"] = "postgresql://mock:mock@localhost:5432/mock?sslmode=require"
+    env["DATABASE_URL"] = "postgresql+psycopg2://mock:mock@localhost:5432/mock?sslmode=require"
     env.setdefault("DEBUG", "False")
 
     res = subprocess.run([sys.executable, "-c", code], cwd=str(tmp_path), env=env, capture_output=True, text=True)
