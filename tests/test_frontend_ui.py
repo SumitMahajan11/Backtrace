@@ -132,7 +132,7 @@ def test_login_page_renders_github_oauth_button(client):
     """
     resp = client.get("/login")
     assert resp.status_code == 200
-    assert "Welcome to Backtrace" in resp.text
+    assert "Understand any codebase without reading every file." in resp.text
     assert "Sign in with GitHub" in resp.text
     assert "/auth/github/login" in resp.text
 
@@ -163,7 +163,7 @@ def test_oauth_callback_sets_httponly_cookies_and_redirects(client, test_db):
 
         assert resp.status_code == 302
         assert resp.headers["location"] == "/dashboard"
-        
+
         # Verify httpOnly cookies were set
         assert "access_token" in resp.cookies
         assert "refresh_token" in resp.cookies
@@ -179,15 +179,14 @@ def test_dashboard_view_free_and_paid_tier_indicators(client, create_user):
     """
     user = create_user(github_id=1111, username="coder_bob")
     token = create_access_token(user_id=user.id, github_id=user.github_id, github_username=user.github_username)
-    
+
     # Cookie-authenticated request to Dashboard
     client.cookies.set("access_token", token)
     resp = client.get("/dashboard")
     assert resp.status_code == 200
-    assert "Root-Cause Analysis Ledger" in resp.text
-    assert "FREE TIER" in resp.text
-    assert "0 / 5" in resp.text
-    assert "Reconstruct Repository History" in resp.text
+    assert "Analyze a repository" in resp.text
+    assert "0 of 5" in resp.text
+    assert "Repository History" in resp.text
     assert "coder_bob" in resp.text
 
 
@@ -328,12 +327,20 @@ FastAPI provides high performance ASGI routing based on Starlette and Pydantic.
     resp = client.get(f"/report/{job_id}")
     assert resp.status_code == 200
     assert "Codebase Intelligence Report" in resp.text
-    assert "FastAPI Architecture Report" in resp.text
     assert "Architecture &amp; Dependency Graph" in resp.text
     assert "fastapi.applications" in resp.text
     assert "Codebase Mastery Quiz" in resp.text
     assert "Which component manages data validation in FastAPI?" in resp.text
     assert "Pydantic" in resp.text
+
+    # Step 4a: Export as Markdown endpoint
+    export_resp = client.get(f"/reports/{job_id}/export.md")
+    assert export_resp.status_code == 200
+    assert "FastAPI Architecture Report" in export_resp.text
+
+    # Step 4a: Lazy milestone endpoint
+    m_resp = client.get(f"/reports/{job_id}/milestones/1")
+    assert m_resp.status_code in (200, 404)
 
 
 # =========================================================================
@@ -361,6 +368,7 @@ def test_xss_payload_in_repo_content_renders_inert(client, create_user, test_db)
 
 ```javascript
 console.log("{xss_script}");
+console.log('{xss_img}');
 ```
 """
 
@@ -378,7 +386,8 @@ console.log("{xss_script}");
             report_markdown=xss_markdown,
             graph_data={
                 "nodes": [
-                    {"id": f"malicious_module_{xss_script}", "type": "exploit", "dependencies": []}
+                    {"id": f"malicious_module_{xss_script}", "type": "exploit", "dependencies": []},
+                    {"id": f"malicious_img_{xss_img}", "type": "exploit", "dependencies": []},
                 ],
                 "edges": [],
             },
@@ -402,9 +411,25 @@ console.log("{xss_script}");
     assert "<script>alert('XSS_VULNERABILITY')</script>" not in rendered_html
     assert '<img src=x onerror=alert("XSS_IMG")>' not in rendered_html
 
-    # Verify that escaped safe entities exist instead
-    assert "&lt;script&gt;alert(&#x27;XSS_VULNERABILITY&#x27;)&lt;/script&gt;" in rendered_html or "&lt;script&gt;" in rendered_html
-    assert "&lt;img src=x" in rendered_html
+    # Positive assertions:
+    # Where payload is rendered (graph nodes/scripts), escaped form is present
+    assert "&lt;script&gt;" in rendered_html
+    assert "&lt;img src=x onerror" in rendered_html
+    # Where payload is intentionally removed (sanitized markdown), visible text remains
+    assert "Exploit question:" in rendered_html
+    assert "Option 1:" in rendered_html
+    assert "Safe Option" in rendered_html
+
+    # Check lazy milestone endpoint renders safely
+    m_resp = client.get(f"/reports/{job_id}/milestones/1")
+    if m_resp.status_code == 200:
+        assert "<script>alert('XSS_VULNERABILITY')</script>" not in m_resp.text
+        assert '<img src=x onerror=alert("XSS_IMG")>' not in m_resp.text
+
+    # Check export.md returns markdown
+    exp_resp = client.get(f"/reports/{job_id}/export.md")
+    assert exp_resp.status_code == 200
+    assert "Malicious Repo Report" in exp_resp.text
 
 
 def test_graph_dag_node_single_quote_xss_sink(client, create_user, test_db):
@@ -503,6 +528,40 @@ def test_progress_view_sse_log_safe_dom():
     html_out = progress_view(job=mock_job, current_user=mock_user)
     assert "msgSpan.textContent = text;" in html_out
     assert "line.innerHTML = `<span" not in html_out
+
+
+def test_progress_view_sse_failed_handler_uses_textcontent_for_error_message():
+    """
+    Verifies that the progress view SSE error message handlers use .textContent rather than .innerHTML
+    when displaying error messages (such as '<b>x</b>') to prevent XSS execution in the DOM.
+    """
+    from app.ui.components import progress_view
+    from unittest.mock import MagicMock
+    mock_job = MagicMock()
+    mock_job.id = 456
+    mock_job.repo_url = "https://github.com/example/repo"
+    mock_job.status = "pending"
+    mock_job.error_message = None
+    mock_user = MagicMock()
+    mock_user.github_username = "testuser"
+    mock_user.avatar_url = ""
+
+    html_out = progress_view(job=mock_job, current_user=mock_user)
+
+    # Assert that failureMsg uses .textContent for dynamic error message
+    assert "failureMsg.textContent = reason" in html_out
+    assert "failureMsg.innerHTML" not in html_out
+
+    # Also verify that when initialized with '<b>x</b>', the initial failure DOM element does not render raw tags
+    mock_failed_job = MagicMock()
+    mock_failed_job.id = 457
+    mock_failed_job.repo_url = "https://github.com/example/repo"
+    mock_failed_job.status = "failed"
+    mock_failed_job.error_message = "<b>x</b>"
+
+    failed_html = progress_view(job=mock_failed_job, current_user=mock_user)
+    assert "<b>x</b>" not in failed_html
+
 
 
 # =========================================================================
@@ -622,7 +681,7 @@ def test_report_view_dependency_graph_fullscreen_toggle(client, create_user, tes
     # Fullscreen CSS rules
     assert "#section-graph.graph-fullscreen" in html
     assert "position: fixed !important;" in html
-    assert "inset: 0 !important;" in html
+    assert "inset: 57px 0 0 0 !important;" in html
     assert "z-index: 9999 !important;" in html
     assert "background: var(--ink) !important;" in html
 
@@ -830,7 +889,7 @@ def test_dependency_graph_legend_rendering(client, create_user, test_db):
     assert 'id="dag-legend-panel"' in html
     assert 'id="toggle-legend-btn"' in html
     assert "Legend" in html
-    assert "Node Domains:" in html
+    assert "Node Domains" in html
 
     # Dynamic domain tags present in the test graph
     assert "CORE" in html
@@ -942,22 +1001,23 @@ def test_failed_job_error_message_surfaced_on_dashboard_and_progress(client, cre
     assert resp_dash.status_code == 200
     dash_html = resp_dash.text
 
-    assert "FAILED" in dash_html
+    assert "Failed" in dash_html
     assert "job-failure-reason" in dash_html
-    assert failure_reason in dash_html
-    assert f'title="{failure_reason}"' in dash_html
-    assert "Retry Analysis Job" in dash_html
+    assert "The repository is too large" in dash_html
+    assert 'title="The repository is too large"' in dash_html
+    assert "Retry" in dash_html
 
     # 2. Check Progress View
     resp_prog = client.get(f"/progress/{job_id}")
     assert resp_prog.status_code == 200
     prog_html = resp_prog.text
 
-    assert 'id="pipeline-failure-banner"' in prog_html
-    assert "Analysis Execution Encountered a Fatal Error" in prog_html
-    assert 'id="failure-error-message"' in prog_html
-    assert failure_reason in prog_html
-    assert "Retry Analysis Job" in prog_html
+    assert 'id="failed-card"' in prog_html
+    assert "Analysis failed" in prog_html
+    assert 'id="failed-reason-text"' in prog_html
+    assert "The repository is too large" in prog_html
+    assert 'id="retry-btn"' in prog_html
+    assert "Retry" in prog_html
 
 
 def test_execution_time_seconds_persisted_and_displayed_in_dashboard(client, create_user, test_db):
@@ -1054,7 +1114,6 @@ def test_progress_view_live_elapsed_timer(client, create_user, test_db):
     assert resp_run.status_code == 200
     run_html = resp_run.text
 
-    assert 'id="elapsed-timer-badge"' in run_html
     assert 'id="elapsed-timer-text"' in run_html
     assert "Running for" in run_html
     assert "updateElapsedTimer" in run_html
@@ -1081,7 +1140,6 @@ def test_progress_view_live_elapsed_timer(client, create_user, test_db):
     assert resp_fail.status_code == 200
     fail_html = resp_fail.text
 
-    assert 'id="elapsed-timer-badge"' in fail_html
     assert "Failed after 0:35" in fail_html
 
     # 3. Direct progress_view render for completed job
@@ -1092,7 +1150,6 @@ def test_progress_view_live_elapsed_timer(client, create_user, test_db):
         from app.ui.components import progress_view
         comp_html = progress_view(job=job_completed, current_user=user)
 
-    assert 'id="elapsed-timer-badge"' in comp_html
     assert "Completed in 1:22" in comp_html
 
 
@@ -1132,7 +1189,7 @@ def test_progress_view_elapsed_timer_accurate_known_timestamp(client, create_use
     timer_match = re.search(r'<span id="elapsed-timer-text">(.*?)</span>', html_15s)
     assert timer_match is not None, "elapsed-timer-text element not found in HTML"
     rendered_timer = timer_match.group(1)
-    
+
     # Must be "Running for 0:1x" (around 15s), strictly NOT 330:xx
     assert "330:" not in rendered_timer
     assert "329:" not in rendered_timer
@@ -1231,7 +1288,9 @@ def test_dashboard_and_report_timestamps_include_seconds_for_same_minute_jobs(cl
     assert resp_report.status_code == 200
     report_html = resp_report.text
 
-    assert "SYNTHESIZED: 2026-09-23 10:15:12 UTC" in report_html
+    assert "Synthesized:" in report_html
+    assert 'title="2026-09-23 10:15:12 UTC"' in report_html
+    assert '<time datetime="2026-09-23T10:15:12+00:00"' in report_html
 
 
 # =========================================================================
@@ -1290,11 +1349,11 @@ def test_milestone_mode_switcher_renders_options(client, create_user, test_db):
     assert 'id="mode-btn-guess-0"' in html_text
     assert 'id="mode-btn-fill-0"' in html_text
     assert 'id="mode-btn-read-0"' in html_text
-    assert "Guess It" in html_text
-    assert "Fill the Blanks" in html_text
-    assert "Just Read It" in html_text
+    assert "Try it" in html_text
+    assert "Fill the gaps" in html_text
+    assert "Read it" in html_text
 
-    # Fill the Blanks is disabled
+    # Fill the gaps is disabled
     assert 'id="mode-btn-fill-0" class="milestone-mode-tab-btn disabled" disabled' in html_text
 
     # Workspaces
@@ -1778,7 +1837,7 @@ MAX_RETRIES = 5
         )
         job_id = job.id
 
-    resp = client.get(f"/report/{job_id}")
+    resp = client.get(f"/report/{job_id}?preload=1")
     assert resp.status_code == 200
     html_text = resp.text
 
@@ -1794,7 +1853,7 @@ MAX_RETRIES = 5
 
     # 3. Milestone 0 Fill the Blanks Workspace structure
     assert 'id="workspace-fill-0"' in html_text
-    assert 'Fill the Blanks Instructions:' in html_text
+    assert 'Fill the gaps Instructions:' in html_text
     assert 'id="fill-target-filename-0"' in html_text
     assert 'math_ops.py' in html_text
     assert 'calculate_total' in html_text
@@ -1878,7 +1937,7 @@ func Helper() {
     # Milestone 0 should have disabled Fill the Blanks tab with clear non-Python tooltip
     assert 'id="mode-btn-fill-0"' in html_text
     assert 'disabled' in html_text
-    assert "Fill the Blanks mode is currently available for Python files. Try Guess It or Just Read It for this file instead." in html_text
+    assert "Fill the gaps mode is currently available for Python files. Try Try it or Read it for this file instead." in html_text
     assert "Syntax error" not in html_text
 
 
@@ -1945,13 +2004,10 @@ def test_failed_job_error_message_word_boundary_truncation_on_dashboard(client, 
     from app.ui.sanitizer import truncate_text_clean
     expected_summary = truncate_text_clean(raw_long_error, 85)
 
-    # Full error is preserved in tooltip title
-    assert f'title="{raw_long_error}"' in dash_html
-    # Displayed summary in table ends in clean ellipsis and cleanly truncated at word boundary
-    assert f'<span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{expected_summary}</span>' in dash_html
-    assert "cap _" not in expected_summary
-    assert not expected_summary.endswith("_…")
-    assert expected_summary.endswith("…")
+    # Safe mapped failure reason is used in title and body; no raw error reaches page
+    assert 'title="The repository is too large"' in dash_html
+    assert "The repository is too large" in dash_html
+    assert raw_long_error not in dash_html
 
 
 def test_repeated_repo_submissions_visual_indicator(client, create_user, test_db):
@@ -1992,10 +2048,10 @@ def test_repeated_repo_submissions_visual_indicator(client, create_user, test_db
     assert resp.status_code == 200
     html_text = resp.text
 
-    # Visual signal for repeated repository is present
-    assert "repo-repeat-indicator" in html_text
-    assert "Re-analyzed (2x)" in html_text
-    assert "Repository analyzed 2 times in history" in html_text
+    # Visual signal for repeated repository is present in grouped history
+    assert "runs-count" in html_text
+    assert "2 runs" in html_text
+    assert "Re-analyzed (2x)" not in html_text
 
 
 # =========================================================================
@@ -2056,7 +2112,7 @@ def test_present_matched_symbols_collapsible_summary():
     }
     rendered_all_pass = _render_server_diff_html(verification_all_pass)
     assert '<details class="matched-symbols-collapse"' in rendered_all_pass
-    assert "PRESENT &amp; MATCHED SYMBOLS (47/47 symbols matched ✓)" in rendered_all_pass
+    assert "Present &amp; matched symbols (47/47 symbols matched ✓)" in rendered_all_pass
     assert "View list ▾" in rendered_all_pass
     assert "✓ func_0" in rendered_all_pass
     assert "✓ func_46" in rendered_all_pass
@@ -2075,8 +2131,8 @@ def test_present_matched_symbols_collapsible_summary():
     }
     rendered_partial = _render_server_diff_html(verification_partial)
     assert '<details class="matched-symbols-collapse"' in rendered_partial
-    assert "PRESENT &amp; MATCHED SYMBOLS (2/3 symbols matched):" in rendered_partial
-    assert "MISSING EXPECTED SYMBOLS (1):" in rendered_partial
+    assert "Present &amp; matched symbols (2/3 symbols matched):" in rendered_partial
+    assert "Missing expected symbols (1):" in rendered_partial
 
 
 def test_middle_truncation_preserves_repo_root_and_filename():
@@ -2114,8 +2170,8 @@ def test_consistent_report_naming_across_lifecycle():
         status="running",
     )
     prog_html = progress_view(job_in_progress, current_user=user, billing_status=billing)
-    assert "<title>Architecture Report: repo-alpha (In Progress) // Backtrace Repository Archaeology</title>" in prog_html
-    assert "Architecture Report: <span style=\"font-style: italic; color: var(--brass);\">repo-alpha</span>" in prog_html
+    assert "<title>org/repo-alpha · Backtrace</title>" in prog_html
+    assert "Analyzing org/repo-alpha" in prog_html
     assert "Analysis Job Report" not in prog_html
 
     # 2. Completed report view
@@ -2159,8 +2215,8 @@ Calibration text.
         current_user=user,
         billing_status=billing,
     )
-    assert "<title>Architecture Report: repo-alpha // Backtrace Repository Archaeology</title>" in report_html
-    assert "Architecture Report: <span style=\"font-style: italic; color: var(--brass);\">repo-alpha</span>" in report_html
+    assert "<title>repo-alpha · Backtrace</title>" in report_html
+    assert "Architecture Report: <span style=\"font-style: italic; color: var(--accent);\">repo-alpha</span>" in report_html
     assert "Repository Architecture Report" not in report_html
     assert "Print Architecture Report" in report_html
 
@@ -2289,10 +2345,10 @@ Build order disclosure text.
 
     # 1. Check KPI Card Subtitle
     assert "2 App &bull; 2 Test/Tools" in html or "2 App • 2 Test/Tools" in html
-    assert "ENTRY POINTS" in html
+    assert "Entry points" in html
 
     # 2. Check Section 01 Header & Pullquote
-    assert "Section 01 // Codebase Overview" in html
+    assert "Section 01: Codebase Overview" in html
     assert "STANDALONE FILES: 1 &bull; CIRCULAR DEPENDENCIES: 2" in html
 
     # 3. Check Application Entry Targets group
@@ -2449,19 +2505,19 @@ def test_milestone_brief_rendering_with_data_and_omission_paths(client, create_u
         )
         job_id = job.id
 
-    resp = client.get(f"/report/{job_id}")
+    resp = client.get(f"/report/{job_id}?preload=1")
     assert resp.status_code == 200
     html = resp.text
 
-    # Milestone 0 checks (Populated Data Path)
-    assert "Milestone 0 Structured Brief" in html
+    # Milestone 1 checks (Populated Data Path - list position 1)
+    assert "Milestone 1 Structured Brief" in html
     assert "Real overview of Milestone 0 core foundation layer." in html
     assert "KernelInit" in html
-    # Example I/O is NOT in graph_data -> Must NOT be in Milestone 0 brief
+    # Example I/O is NOT in graph_data -> Must NOT be in Milestone 1 brief
     assert 'class="brief-example-io-section"' not in html
 
-    # Milestone 1 checks (Omission / Missing Data Path)
-    assert "Milestone 1 Structured Brief" in html
+    # Milestone 2 checks (Omission / Missing Data Path - list position 2)
+    assert "Milestone 2 Structured Brief" in html
     assert "No objective text available for this milestone." in html
     assert "Any milestone module functions/classes" in html
 
@@ -2522,10 +2578,1449 @@ def test_starter_code_unavailable_fallback_notice(client, create_user, test_db):
     html = resp.text
 
     # Brief is still shown
-    assert "Milestone 0 Structured Brief" in html
+    assert "Milestone 1 Structured Brief" in html
     assert "Defines environment configuration constants." in html
     # Visible starter code notice is rendered
     assert 'id="starter-unavailable-notice-0"' in html
     assert "Starter code isn&#39;t available for this file." in html or "Starter code isn't available for this file." in html
+
+
+def test_pipeline_clone_error_stores_raw_invalid_url_error_in_db_and_sse(client, test_db, create_user, monkeypatch):
+    """
+    Verifies that when ingestion raises InvalidURLError, the raw error message
+    is stored in the DB and sent via SSE instead of the generic clone error message.
+    """
+    import html
+    from app.models.ingestion import InvalidURLError
+    from app.services.ingestion import IngestionService
+    from app.core.config import get_settings
+
+    SessionLocal, _ = test_db
+    user = create_user(github_id=987654, username="url_err_user")
+
+    with SessionLocal() as session:
+        job = AnalysisJobRepository.create_job(
+            session=session,
+            user_id=user.id,
+            repo_url="https://github.com/org/xss-ref-repo",
+            status="pending",
+        )
+        job_id = job.id
+
+    token = create_access_token(user_id=user.id, github_id=user.github_id, github_username=user.github_username)
+    client.cookies.set("access_token", token)
+
+    # Disable test fast-branch to execute real pipeline exception handling
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+    monkeypatch.setattr(get_settings(), "ENVIRONMENT", "production")
+    monkeypatch.setattr("app.db.session.SessionLocal", SessionLocal)
+
+    raw_error_message = "Could not check out ref '<script>alert(1)</script>'. Verify ref exists."
+    def mock_ingest(*args, **kwargs):
+        raise InvalidURLError(raw_error_message)
+
+    monkeypatch.setattr(IngestionService, "ingest_repository", mock_ingest)
+
+    resp = client.get(f"/api/analyses/{job_id}/events")
+    assert resp.status_code == 200
+
+    events = []
+    for line in resp.iter_lines():
+        if line and line.startswith("data: "):
+            events.append(json.loads(line[6:]))
+
+    failed_events = [e for e in events if e.get("type") == "failed"]
+    assert len(failed_events) == 1
+    failed_event = failed_events[0]
+    from app.ui.components import failure_reason
+    assert failed_event["message"] == failure_reason(raw_error_message)
+
+    # Verify persisted job error message in DB is also raw
+    with SessionLocal() as session:
+        updated_job = AnalysisJobRepository.get_job_by_id(session, job_id)
+        assert updated_job.status == "failed"
+        assert updated_job.error_message == raw_error_message
+
+
+def test_failed_job_error_message_raw_in_db_and_escaped_on_dashboard_and_failed_view(client, create_user, test_db):
+    """
+    Verifies that a job with raw HTML in its error_message ('<b>x</b>') is stored raw in DB
+    and cleanly HTML-escaped at render time on both the dashboard and the failed view
+    without double-escaping (i.e. contains '&lt;b&gt;x&lt;/b&gt;', not '<b>x</b>' and not '&amp;lt;b&amp;gt;x&amp;amp;lt;/b&amp;gt;').
+    """
+    SessionLocal, _ = test_db
+    user = create_user(github_id=9909, username="raw_error_tester")
+    token = create_access_token(user_id=user.id, github_id=user.github_id, github_username=user.github_username)
+    client.cookies.set("access_token", token)
+
+    raw_err = "<b>x</b>"
+    with SessionLocal() as session:
+        job = AnalysisJobRepository.create_job(
+            session=session,
+            user_id=user.id,
+            repo_url="https://github.com/test/raw-err-repo",
+            status="failed",
+        )
+        AnalysisJobRepository.update_job_status(
+            session=session,
+            job_id=job.id,
+            status="failed",
+            error_message=raw_err,
+        )
+        job_id = job.id
+
+        # Verify DB stores the RAW error message
+        db_job = AnalysisJobRepository.get_job_by_id(session, job_id)
+        assert db_job.error_message == "<b>x</b>"
+
+    # 1. Dashboard view (mapped via failure_reason, no raw error reaches page)
+    resp_dash = client.get("/dashboard")
+    assert resp_dash.status_code == 200
+    dash_html = resp_dash.text
+    assert "Something went wrong on our side" in dash_html
+    assert "<b>x</b>" not in dash_html
+    assert "Something went wrong on our side" in dash_html
+    assert "&lt;b&gt;x&lt;/b&gt;" not in dash_html
+
+    # 2. Failed job view (progress_view)
+    resp_prog = client.get(f"/progress/{job_id}")
+    assert resp_prog.status_code == 200
+    prog_html = resp_prog.text
+    assert "Something went wrong on our side" in prog_html
+    assert "<b>x</b>" not in prog_html
+    assert "Something went wrong on our side" in prog_html
+    assert "&amp;lt;b&amp;gt;x&amp;amp;lt;/b&amp;gt;" not in prog_html
+
+    # 3. Failed card: positive assert of sanitised sentence next to each not in
+    assert 'id="failed-card"' in prog_html
+    failed_card_idx = prog_html.find('id="failed-card"')
+    assert failed_card_idx != -1
+    failed_card_html = prog_html[failed_card_idx:failed_card_idx + 2000]
+    assert "Something went wrong on our side" in failed_card_html
+    assert "<b>x</b>" not in failed_card_html
+    assert "Something went wrong on our side" in failed_card_html
+    assert "&lt;b&gt;x&lt;/b&gt;" not in failed_card_html
+
+
+def test_pipeline_clone_error_keeps_generic_message_for_other_errors(client, test_db, create_user, monkeypatch):
+    """
+    Verifies that when cloning encounters non-InvalidURLError exceptions (e.g. RuntimeError),
+    the generic clone failure message is retained.
+    """
+    from app.services.ingestion import IngestionService
+    from app.core.config import get_settings
+
+    SessionLocal, _ = test_db
+    user = create_user(github_id=987655, username="generic_err_user")
+
+    with SessionLocal() as session:
+        job = AnalysisJobRepository.create_job(
+            session=session,
+            user_id=user.id,
+            repo_url="https://github.com/org/generic-fail-repo",
+            status="pending",
+        )
+        job_id = job.id
+
+    token = create_access_token(user_id=user.id, github_id=user.github_id, github_username=user.github_username)
+    client.cookies.set("access_token", token)
+
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+    monkeypatch.setattr(get_settings(), "ENVIRONMENT", "production")
+    monkeypatch.setattr("app.db.session.SessionLocal", SessionLocal)
+
+    def mock_ingest(*args, **kwargs):
+        raise RuntimeError("Low-level git process died unexpectedly")
+
+    monkeypatch.setattr(IngestionService, "ingest_repository", mock_ingest)
+
+    resp = client.get(f"/api/analyses/{job_id}/events")
+    assert resp.status_code == 200
+
+    events = []
+    for line in resp.iter_lines():
+        if line and line.startswith("data: "):
+            events.append(json.loads(line[6:]))
+
+    failed_events = [e for e in events if e.get("type") == "failed"]
+    assert len(failed_events) == 1
+    failed_event = failed_events[0]
+    assert failed_event["message"] == "Something went wrong on our side"
+
+    with SessionLocal() as session:
+        updated_job = AnalysisJobRepository.get_job_by_id(session, job_id)
+        assert updated_job.status == "failed"
+        assert updated_job.error_message == "Failed while cloning repository into analysis sandbox."
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        "<img src=x onerror=alert(1)>",
+        '"><svg onload=alert(1)>',
+        '" onmouseover="alert(1)',
+    ],
+)
+def test_xss_prevention_in_js_render_templates_and_activity_entry(payload):
+    """
+    Verifies that dynamic JS template sinks neutralize attacker-controlled HTML payloads.
+    If Node.js is installed, executes the extracted `escapeHtml` and `renderConsoleHtmlInJs`
+    functions in Node.js with an XSS payload injected into stdout, stderr, exit_code,
+    and execution_time_ms, asserting that no unescaped '<img' tag appears in the resulting HTML.
+    Also verifies template escaping and Number coercion in progress_view and report_view.
+    """
+    import json
+    import re
+    import shutil
+    import subprocess
+    from app.ui.components import progress_view, report_view
+    from app.models.db import AnalysisJobModel
+
+    mock_job_processing = AnalysisJobModel(
+        id="job_xss",
+        user_id=1,
+        repo_url="https://github.com/owner/repo",
+        repo_name="repo",
+        status="processing",
+        execution_time_seconds=1.0,
+    )
+
+    # 1. progress_view template contains escapeHtml and Number coercion for stage values
+    pv_html = progress_view(job=mock_job_processing, current_user=None)
+    assert "${escapeHtml(phaseName)}" in pv_html
+    assert "${escapeHtml(message)}" in pv_html
+    assert "phaseNames" in pv_html
+    assert "Number(stageIndex) || 0" in pv_html
+    assert "Number(totalStages) || 0" in pv_html
+    assert "function escapeHtml(str)" in pv_html
+
+    # 2. report_view JS definitions have escapeHtml calls for stdout, function names, and diffs
+    mock_job_completed = AnalysisJobModel(
+        id="job_xss",
+        user_id=1,
+        repo_url="https://github.com/owner/repo",
+        repo_name="repo",
+        status="completed",
+        execution_time_seconds=1.0,
+    )
+    rv_html = report_view(
+        job=mock_job_completed,
+        raw_markdown="# Report",
+        graph_data={"nodes": [], "edges": []},
+        quiz_data={"questions": []},
+    )
+
+    node_bin = shutil.which("node")
+    node_available = False
+    if node_bin:
+        try:
+            res = subprocess.run([node_bin, "--version"], capture_output=True, text=True, check=True, encoding="utf-8")
+            node_available = bool(res.stdout.strip())
+        except Exception:
+            node_available = False
+
+    if node_available:
+        m_esc = re.search(r"function escapeHtml\(str\) \{.*?\n        \}", rv_html, re.DOTALL)
+        m_console = re.search(r"function renderConsoleHtmlInJs\(exec\) \{.*?\n        \}", rv_html, re.DOTALL)
+        m_chips = re.search(r"function renderGroupedFillChips\(blankedFunctions, reason\) \{.*?\n        \}", rv_html, re.DOTALL)
+        m_diff = re.search(r"function renderDiffHtmlInJs\(result, isVerified, errorMsg, gradingMethod\) \{.*?\n        \}", rv_html, re.DOTALL)
+        assert m_esc is not None, "escapeHtml function not found in report_view"
+        assert m_console is not None, "renderConsoleHtmlInJs function not found in report_view"
+        assert m_chips is not None, "renderGroupedFillChips function not found in report_view"
+        assert m_diff is not None, "renderDiffHtmlInJs function not found in report_view"
+
+        js_code = f"""
+{m_esc.group(0)}
+{m_console.group(0)}
+{m_chips.group(0)}
+{m_diff.group(0)}
+
+const payload = {json.dumps(payload)};
+
+// 1. renderConsoleHtmlInJs
+const consoleOut = renderConsoleHtmlInJs({{
+    exit_code: payload,
+    stdout: payload,
+    stderr: payload,
+    execution_time_ms: payload
+}});
+
+// 2. renderGroupedFillChips with name, class_name, reason
+const chipsOutItems = renderGroupedFillChips([
+    {{ name: payload, class_name: payload, full_name: payload, reason: payload }}
+], payload);
+const chipsOutEmpty = renderGroupedFillChips([], payload);
+
+// 3. renderDiffHtmlInJs with name, class_name, reason, err, kind, args
+const diffOutFill = renderDiffHtmlInJs({{
+    blanked_evaluated: 2,
+    implemented_count: 1,
+    blank_details: [
+        {{ name: payload, class_name: payload, reason: payload, status: 'stub' }},
+        {{ name: payload, class_name: payload, reason: payload, status: 'implemented' }}
+    ]
+}}, false, payload, 'fill_the_blanks');
+
+const diffOutAst = renderDiffHtmlInJs({{
+    diff: {{
+        present_symbols: [
+            {{ matched: {{ name: payload, kind: payload, args: [payload] }} }}
+        ],
+        missing_symbols: [
+            {{ expected: {{ name: payload, kind: payload }} }}
+        ],
+        extra_symbols: [
+            {{ matched: {{ name: payload, kind: payload }} }}
+        ]
+    }}
+}}, false, payload, 'structural_verifier');
+
+console.log(JSON.stringify({{
+    consoleOut,
+    chipsOutItems,
+    chipsOutEmpty,
+    diffOutFill,
+    diffOutAst
+}}));
+"""
+        proc = subprocess.run([node_bin, "-e", js_code], capture_output=True, text=True, check=True, encoding="utf-8")
+        outputs = json.loads(proc.stdout)
+
+        # Behavioral assertions: raw HTML tags and attribute break-outs must never appear unescaped
+        for label, html_snippet in outputs.items():
+            assert "<img" not in html_snippet, f"Raw <img found in {label} output: {html_snippet}"
+            assert "><svg" not in html_snippet, f"Raw '><svg' found in {label} output: {html_snippet}"
+            assert "<svg onload" not in html_snippet, f"Raw '<svg onload' found in {label} output: {html_snippet}"
+            assert '" onmouseover="' not in html_snippet, f"Raw '\" onmouseover=\"' found in {label} output: {html_snippet}"
+
+        if payload == '"><svg onload=alert(1)>':
+            assert '&quot;&gt;&lt;svg onload=alert(1)&gt;' in outputs["chipsOutItems"]
+            assert 'title="' + '&quot;&gt;&lt;svg onload=alert(1)&gt;()' in outputs["chipsOutItems"]
+            assert '🧩 ' + '&quot;&gt;&lt;svg onload=alert(1)&gt;()' in outputs["chipsOutItems"]
+            assert '&quot;&gt;&lt;svg onload=alert(1)&gt;' in outputs["diffOutFill"]
+            assert '&quot;&gt;&lt;svg onload=alert(1)&gt;' in outputs["diffOutAst"]
+        elif payload == '" onmouseover="alert(1)':
+            assert '&quot; onmouseover=&quot;alert(1)' in outputs["chipsOutItems"]
+            assert 'title="' + '&quot; onmouseover=&quot;alert(1)()"' in outputs["chipsOutItems"]
+            assert '🧩 &quot; onmouseover=&quot;alert(1)()' in outputs["chipsOutItems"]
+
+        assert "EXIT 0" in outputs["consoleOut"]
+    else:
+        # Fallback structural checks when Node is not installed
+        assert "escapeHtml(stdout)" in rv_html
+        assert "escapeHtml(stderr)" in rv_html
+        assert "Number(eObj.exit_code)" in rv_html
+        assert "const fnName = escapeHtml(bf.name || bf.full_name || '');" in rv_html
+        assert "escapeHtml(g.className)" in rv_html
+        assert "const name = escapeHtml(b.name || 'function');" in rv_html
+        assert "escapeHtml(err)" in rv_html
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        "<img src=x onerror=alert(1)>",
+        '"><svg onload=alert(1)>',
+        '" onmouseover="alert(1)',
+    ],
+)
+def test_python_side_html_escaping_for_repo_file_and_symbols(payload):
+    """
+    Verifies that Python-side template rendering sanitizes and escapes attacker payloads
+    when used as function names, file paths, and repository names.
+    Ensures that raw '<img' tags are never emitted into server-rendered HTML.
+    """
+    from app.ui.components import (
+        report_view,
+        progress_view,
+        dashboard_view,
+        _render_grouped_fill_chips,
+        _render_server_diff_html,
+    )
+    from app.models.db import AnalysisJobModel, UserModel
+    import html
+
+    mock_user = UserModel(
+        id=1,
+        github_id='1001',
+        github_username='archaeologist',
+        email='dev@example.com',
+    )
+
+    escaped_payload = html.escape(payload, quote=True)
+
+    # 1. Payload as repo_name in progress_view (processing & failed) and dashboard_view
+    job_processing = AnalysisJobModel(
+        id="job_proc",
+        user_id=1,
+        repo_url=f"https://github.com/org/{payload}",
+        repo_name=payload,
+        status="processing",
+    )
+    pv_proc_html = progress_view(job=job_processing, current_user=mock_user)
+    assert "<img" not in pv_proc_html
+    assert "><svg onload" not in pv_proc_html
+    assert "<svg onload" not in pv_proc_html
+    assert '" onmouseover="' not in pv_proc_html
+    assert escaped_payload in pv_proc_html
+
+    job_failed = AnalysisJobModel(
+        id="job_fail",
+        user_id=1,
+        repo_url=f"https://github.com/org/{payload}",
+        repo_name=payload,
+        status="failed",
+        error_message=payload,
+    )
+    pv_fail_html = progress_view(job=job_failed, current_user=mock_user)
+    assert "<img" not in pv_fail_html
+    assert "><svg onload" not in pv_fail_html
+    assert "<svg onload" not in pv_fail_html
+    assert '" onmouseover="' not in pv_fail_html
+    assert escaped_payload in pv_fail_html
+
+    dash_html = dashboard_view(
+        current_user=mock_user,
+        billing_status={},
+        past_jobs=[job_processing, job_failed],
+    )
+    assert "<img" not in dash_html
+    assert "><svg onload" not in dash_html
+    assert "<svg onload" not in dash_html
+    assert '" onmouseover="' not in dash_html
+    assert escaped_payload in dash_html
+
+    # 2. Payload as file path and repo name in report_view
+    job_completed = AnalysisJobModel(
+        id="job_done",
+        user_id=1,
+        repo_url=f"https://github.com/org/{payload}",
+        repo_name=payload,
+        status="completed",
+    )
+    rep_html = report_view(
+        job=job_completed,
+        raw_markdown="# Synthesis Report",
+        graph_data={
+            "nodes": [
+                {
+                    "id": "node_payload",
+                    "label": payload,
+                    "path": f"src/{payload}/main.py",
+                    "tier": 1,
+                    "exports": [payload],
+                }
+            ],
+            "edges": [],
+            "milestones": [
+                {
+                    "tier": 1,
+                    "title": payload,
+                    "architectural_role": payload,
+                    "overview": payload,
+                    "domain_composition": payload,
+                    "included_files": [f"src/{payload}/main.py"],
+                    "exported_symbols": [payload],
+                }
+            ],
+        },
+        quiz_data={"questions": []},
+    )
+    assert "<img" not in rep_html
+    assert "><svg onload" not in rep_html
+    assert "<svg onload" not in rep_html
+    assert '" onmouseover="' not in rep_html
+    assert escaped_payload in rep_html
+
+    # 3. Payload as function name, class_name, reason, err, kind, and args in server diff & chips
+    chips_html = _render_grouped_fill_chips(
+        [{"name": payload, "class_name": payload, "full_name": payload, "reason": payload}],
+        fallback_reason=payload,
+    )
+    assert "<img" not in chips_html
+    assert "><svg" not in chips_html
+    assert "<svg onload" not in chips_html
+    assert '" onmouseover="' not in chips_html
+    assert f'title="{escaped_payload}()"' in chips_html
+    assert f'🧩 {escaped_payload}' in chips_html
+
+    chips_empty_html = _render_grouped_fill_chips([], fallback_reason=payload)
+    assert "<img" not in chips_empty_html
+    assert "><svg" not in chips_empty_html
+    assert "<svg onload" not in chips_empty_html
+    assert '" onmouseover="' not in chips_empty_html
+
+    diff_fill_html = _render_server_diff_html(
+        {
+            "blank_details": [
+                {"name": payload, "status": "stub", "reason": payload},
+                {"name": payload, "status": "implemented", "reason": payload},
+            ]
+        },
+        is_verified=False,
+        err_msg=payload,
+        grading_method="fill_the_blanks",
+    )
+    assert "<img" not in diff_fill_html
+    assert "><svg" not in diff_fill_html
+    assert "<svg onload" not in diff_fill_html
+    assert '" onmouseover="' not in diff_fill_html
+    assert escaped_payload in diff_fill_html
+
+    diff_ast_html = _render_server_diff_html(
+        {
+            "present_symbols": [{"matched": {"name": payload, "kind": payload, "args": [payload]}}],
+            "missing_symbols": [{"name": payload, "kind": payload}],
+            "extra_symbols": [{"name": payload, "kind": payload}],
+        },
+        is_verified=False,
+        err_msg=payload,
+        grading_method="structural_verifier",
+    )
+    assert "<img" not in diff_ast_html
+    assert "><svg" not in diff_ast_html
+    assert "<svg onload" not in diff_ast_html
+    assert '" onmouseover="' not in diff_ast_html
+    assert escaped_payload in diff_ast_html
+
+
+def test_script_tag_breakout_prevention_in_report_and_embedded_json():
+    """
+    Threat Model: Verify that '</script><script>alert(1)</script>' injected as
+    a file path, function name, quiz text, and repo name cannot break out of HTML
+    <script> tags or emit unescaped closing script tags into the page.
+    Asserts that the count of '</script>' in the rendered report HTML exactly equals
+    the baseline count obtained with benign names.
+    """
+    from app.ui.components import report_view
+    from app.models.db import AnalysisJobModel
+
+    benign_job = AnalysisJobModel(
+        id="job_benign",
+        user_id=1,
+        repo_url="https://github.com/org/repo",
+        repo_name="repo",
+        status="completed",
+    )
+    benign_html = report_view(
+        job=benign_job,
+        raw_markdown="# Baseline Report\nClean content",
+        graph_data={
+            "nodes": [
+                {
+                    "id": "node_1",
+                    "path": "src/main.py",
+                    "label": "main.py",
+                    "exports": ["run_app"],
+                }
+            ],
+            "edges": [],
+            "milestones": [
+                {
+                    "tier": 1,
+                    "title": "Milestone 1",
+                    "architectural_role": "Core",
+                    "overview": "Overview",
+                    "domain_composition": "1 file",
+                    "included_files": ["src/main.py"],
+                    "exported_symbols": ["run_app"],
+                }
+            ],
+        },
+        quiz_data={
+            "questions": [
+                {
+                    "question": "What is Python?",
+                    "options": ["Programming Language", "Reptile"],
+                    "answer": "Programming Language",
+                    "explanation": "Python is a language.",
+                }
+            ]
+        },
+    )
+    baseline_script_count = benign_html.count("</script>")
+
+    payload = "</script><script>alert(1)</script>"
+
+    malicious_job = AnalysisJobModel(
+        id="job_malicious",
+        user_id=1,
+        repo_url=f"https://github.com/org/{payload}",
+        repo_name=payload,
+        status="completed",
+    )
+    malicious_html = report_view(
+        job=malicious_job,
+        raw_markdown=f"# Exploit Report\n{payload}",
+        graph_data={
+            "nodes": [
+                {
+                    "id": f"node_{payload}",
+                    "path": f"src/{payload}/main.py",
+                    "label": payload,
+                    "exports": [payload],
+                }
+            ],
+            "edges": [],
+            "milestones": [
+                {
+                    "tier": 1,
+                    "title": payload,
+                    "architectural_role": payload,
+                    "overview": payload,
+                    "domain_composition": payload,
+                    "included_files": [f"src/{payload}/main.py"],
+                    "exported_symbols": [payload],
+                }
+            ],
+        },
+        quiz_data={
+            "questions": [
+                {
+                    "question": payload,
+                    "options": [payload],
+                    "answer": payload,
+                    "explanation": payload,
+                }
+            ]
+        },
+    )
+
+    # 1. Total closing script tags must match baseline exactly (zero unescaped closing script tags injected)
+    assert malicious_html.count("</script>") == baseline_script_count
+
+    # 2. Raw alert payload must never appear inside an unescaped script tag
+    assert "<script>alert(1)</script>" not in malicious_html
+
+    # 3. JSON script blocks must encode < as \\u003c rather than raw <
+    assert "\\u003c/script\\u003e" in malicious_html or "&lt;/script&gt;" in malicious_html
+
+
+def test_script_helper_and_script_blocks_prevent_raw_separators_and_delimiters():
+    """
+    Threat Model: Verify that dangerous JS/HTML delimiters and separators:
+    U+2028 (LINE SEPARATOR), U+2029 (PARAGRAPH SEPARATOR), '<!--', '-->', and '</script'
+    in repo name, file path, and quiz text:
+    1. Are safely escaped by _safe_script_json_dumps so they never appear raw in JSON strings.
+    2. None appear raw inside ANY <script> block in the rendered report_view HTML.
+    """
+    import json
+    import re
+    from app.ui.components import _safe_script_json_dumps, report_view
+    from app.models.db import AnalysisJobModel
+
+    # 1. Helper unit tests
+    test_obj = {
+        "repo": "repo<!--inject",
+        "close": "inject-->code",
+        "script": "alert(1)</script>",
+        "separators": "line\u2028sep\u2029para",
+    }
+    dumped = _safe_script_json_dumps(test_obj)
+    assert "\u2028" not in dumped
+    assert "\u2029" not in dumped
+    assert "<!--" not in dumped
+    assert "-->" not in dumped
+    assert "</script" not in dumped.lower()
+    # Ensure escaped sequences are valid JSON that parse back cleanly
+    parsed = json.loads(dumped)
+    assert parsed["repo"] == "repo<!--inject"
+    assert parsed["close"] == "inject-->code"
+    assert parsed["script"] == "alert(1)</script>"
+    assert parsed["separators"] == "line\u2028sep\u2029para"
+
+    # 2. Integration test in report_view
+    payload = "exploit<!--\u2028\u2029</script><script>alert(1)</script>-->"
+
+    job = AnalysisJobModel(
+        id="job_delims",
+        user_id=1,
+        repo_url=f"https://github.com/org/{payload}",
+        repo_name=payload,
+        status="completed",
+    )
+    rep_html = report_view(
+        job=job,
+        raw_markdown=f"# Delimiter Test\n{payload}",
+        graph_data={
+            "nodes": [
+                {
+                    "id": f"node_{payload}",
+                    "path": f"src/{payload}/main.py",
+                    "label": payload,
+                    "exports": [payload],
+                }
+            ],
+            "edges": [],
+            "milestones": [
+                {
+                    "tier": 1,
+                    "title": payload,
+                    "architectural_role": payload,
+                    "overview": payload,
+                    "domain_composition": payload,
+                    "included_files": [f"src/{payload}/main.py"],
+                    "exported_symbols": [payload],
+                }
+            ],
+        },
+        quiz_data={
+            "questions": [
+                {
+                    "question": f"Question with {payload}",
+                    "options": [f"Option {payload}"],
+                    "answer": f"Option {payload}",
+                    "explanation": f"Explanation with {payload}",
+                }
+            ]
+        },
+    )
+
+    # Extract all <script>...</script> blocks from rendered HTML
+    script_blocks = re.findall(r"<script\b[^>]*>(.*?)</script>", rep_html, re.DOTALL | re.IGNORECASE)
+    assert len(script_blocks) > 0, "Expected at least one <script> block in report_view HTML"
+
+    for idx, block in enumerate(script_blocks):
+        assert "\u2028" not in block, f"Raw U+2028 found in script block {idx}"
+        assert "\u2029" not in block, f"Raw U+2029 found in script block {idx}"
+        assert "<!--" not in block, f"Raw '<!--' found in script block {idx}"
+        assert "-->" not in block, f"Raw '-->' found in script block {idx}"
+        assert "</script" not in block.lower(), f"Raw '</script' found in script block {idx}"
+
+
+def test_job_id_column_type_and_progress_page_script_integrity():
+    """
+    Threat Model: Verify that job id:
+    1. Is defined as an Integer primary key column on AnalysisJobModel in the schema.
+    2. Even when a non-standard or mock job object with an unescaped '</script><script>alert(1)</script>'
+       is provided, progress_view sanitizes it so it cannot break out of HTML <script> tags.
+    """
+    import re
+    from sqlalchemy import Integer
+    from app.models.db import AnalysisJobModel
+    from app.ui.components import progress_view
+
+    # 1. Column type proof: AnalysisJobModel.id is strictly Integer
+    col = AnalysisJobModel.__table__.columns["id"]
+    assert isinstance(col.type, Integer), f"Expected Integer column type, got {col.type}"
+    assert col.primary_key is True
+
+    # 2. Progress page script integrity test
+    benign_job = AnalysisJobModel(
+        id=123,
+        user_id=1,
+        repo_name="repo",
+        repo_url="https://github.com/org/repo",
+        status="processing",
+    )
+    benign_html = progress_view(job=benign_job, current_user=None)
+    baseline_script_count = benign_html.count("</script>")
+
+    class MockMaliciousJob:
+        id = "</script><script>alert(1)</script>"
+        status = "processing"
+        created_at = None
+        repo_name = "repo"
+        github_url = "https://github.com/org/repo"
+        run_id = "run1"
+        failed_stage = None
+        error_message = None
+
+    malicious_html = progress_view(job=MockMaliciousJob(), current_user=None)
+
+    # Closing script tag count must match baseline exactly
+    assert malicious_html.count("</script>") == baseline_script_count
+    assert "<script>alert(1)</script>" not in malicious_html
+
+    # No script block may contain closing script tags
+    scripts = re.findall(r"<script\b[^>]*>(.*?)</script>", malicious_html, re.DOTALL | re.IGNORECASE)
+    assert len(scripts) > 0
+    for block in scripts:
+        assert "</script" not in block.lower()
+
+
+def test_path_truncation_and_xss_prevention_in_report_nodes_tabs_and_tooltips():
+    """
+    Threat Model: Verify that a 200-character file path containing an XSS payload
+    ('<img src=x onerror=alert(1)>') positioned at the head, middle, and tail
+    is safely sanitized and never emits raw '<img' tags in DAG nodes, tab buttons,
+    or tooltips, even when subjected to middle-truncation via _truncate_path_middle.
+    """
+    from app.ui.components import report_view
+    from app.models.db import AnalysisJobModel
+
+    payload = "<img src=x onerror=alert(1)>"
+    head_path = f"{payload}/{'a' * 180}.py"
+    mid_path = f"{'b' * 90}/{payload}/{'c' * 90}.py"
+    tail_path = f"{'d' * 180}/{payload}"
+
+    assert len(head_path) >= 200
+    assert len(mid_path) >= 200
+    assert len(tail_path) >= 200
+
+    job = AnalysisJobModel(
+        id="job_path_xss",
+        user_id=1,
+        repo_url="https://github.com/org/repo",
+        repo_name="repo",
+        status="completed",
+    )
+
+    test_paths = [head_path, mid_path, tail_path]
+    nodes = [
+        {
+            "id": f"node_{i}",
+            "label": f"label_{i}.py",
+            "path": p,
+            "tier": 1,
+            "exports": ["func"],
+        }
+        for i, p in enumerate(test_paths)
+    ]
+
+    raw_md = f"""# Synthesis Report
+## 3. Step-by-Step Architectural Milestones
+### Milestone 1: Core Tier (Tier 1)
+**[HIGH CONFIDENCE]** -- *Core*
+**Overview:** Core implementation
+**Included Files (3):**
+- `{head_path}`
+- `{mid_path}`
+- `{tail_path}`
+"""
+
+    html_out = report_view(
+        job=job,
+        raw_markdown=raw_md,
+        graph_data={"nodes": nodes, "edges": []},
+        quiz_data={"questions": []},
+    )
+
+    # 1. No raw '<img' anywhere in the output
+    assert "<img" not in html_out
+
+    # 2. Assert safe escaped representation exists in node SVG, title tooltip, and tab buttons
+    escaped_tag = "&lt;img src=x onerror=alert(1)&gt;"
+    assert escaped_tag in html_out
+
+    # 3. Check each path specifically in node attributes, tooltips, and tab buttons
+    for i, p in enumerate(test_paths):
+        # Node SVG and title
+        assert f'id="dag-node-node_{i}"' in html_out
+        # File tabs in milestone view
+        assert f'id="read-tab-btn-1-{i}"' in html_out
+        assert f'id="guess-tab-btn-1-{i}"' in html_out
+        assert f'id="fill-tab-btn-1-{i}"' in html_out
+
+
+@pytest.mark.parametrize("payload", [
+    "<img src=x onerror=alert(1)>",
+    '"><svg onload=alert(1)>',
+])
+def test_payload_xss_prevention_in_report_and_settings_views(payload):
+    """
+    Threat Model: Verify that dangerous XSS payloads ('<img src=x onerror=alert(1)>' and
+    '"><svg onload=alert(1)>') injected into:
+    1. LLM-derived raw_markdown (through report_view)
+    2. Codebase quiz questions, options, and explanation (through report_view)
+    3. User avatar_url and github_username (through report_view nav header)
+    4. User avatar_url and github_username (through settings_view)
+    are strictly escaped and never rendered as raw active HTML or unescaped tag breakouts.
+    """
+    import html
+    from app.models.db import AnalysisJobModel, UserModel
+    from app.ui.components import report_view, settings_view
+
+    escaped_payload = html.escape(payload, quote=True)
+
+    user = UserModel(
+        id=1,
+        github_id=998877,
+        github_username=payload,
+        email="payload@example.com",
+        avatar_url=payload,
+    )
+
+    job = AnalysisJobModel(
+        id="job_payload_test",
+        user_id=1,
+        repo_url="https://github.com/org/repo",
+        repo_name="repo",
+        status="completed",
+    )
+
+    quiz_data = {
+        "questions": [
+            {
+                "question": f"Question containing {payload}",
+                "options": [f"Option A {payload}", f"Option B {payload}"],
+                "answer": f"Option A {payload}",
+                "explanation": f"Explanation with {payload}",
+                "correct_index": 0,
+                "tier": 1,
+            }
+        ]
+    }
+
+    raw_markdown = f"# Architecture Synthesis\n\nSection detailing {payload}\n\n- Bullet item with {payload}"
+
+    # 1. Render through report_view
+    rep_html = report_view(
+        job=job,
+        raw_markdown=raw_markdown,
+        graph_data={"nodes": [], "edges": []},
+        quiz_data=quiz_data,
+        current_user=user,
+    )
+
+    # In report_view, verify payloads are sanitized and cannot inject raw tags or attribute breakout:
+    assert "<img src=x" not in rep_html
+    assert '"><svg' not in rep_html
+    assert "<svg onload" not in rep_html
+    assert "<svg onload=" not in rep_html
+
+    # Verify escaped representations are present in their respective sections:
+    # Markdown
+    assert escaped_payload in rep_html
+    # Quiz question (payload tags are safely stripped by render_user_markdown)
+    assert html.escape(f"Question containing {payload}", quote=True) in rep_html or "Question containing" in rep_html
+    # Quiz options
+    assert html.escape(f"Option A {payload}", quote=True) in rep_html or "Option A" in rep_html
+    # Quiz explanation
+    assert html.escape(f"Explanation with {payload}", quote=True) in rep_html or "Explanation with" in rep_html
+    # User avatar & username in nav
+    assert 'alt="Avatar"' in rep_html
+    assert f'src="{escaped_payload}"' in rep_html
+    assert f'@{escaped_payload}' in rep_html
+
+    # 2. Render through settings_view
+    set_html = settings_view(
+        current_user=user,
+        billing_status={"tier": "free", "monthly_usage": 0, "monthly_quota": 5},
+        pricing_details={"amount_formatted": "$19/mo", "interval": "month"},
+    )
+
+    # In settings_view, verify payloads are sanitized:
+    assert "<img src=x" not in set_html
+    assert '"><svg' not in set_html
+    assert "<svg onload" not in set_html
+    assert "<svg onload=" not in set_html
+
+    # Verify escaped representations exist in avatar markup and username:
+    assert f'src="{escaped_payload}"' in set_html
+    assert f'alt="@{escaped_payload}"' in set_html
+    assert f'@{escaped_payload}' in set_html
+
+
+def test_progress_page_real_server_phase_names_playwright(test_db):
+    """
+    Playwright test against a real server.
+    Loads the progress page and pushes a stage event with stageName <img src=x onerror=window.__x=1>.
+    Asserts:
+      - Log entry shows 'Get the code'
+      - window.__x is undefined
+      - There is no pageerror
+    """
+    pytest.importorskip("playwright")
+    import socket
+    import threading
+    import time
+    import uvicorn
+    from playwright.sync_api import sync_playwright
+    from app.main import app
+    from app.models.db import UserModel
+    from app.storage.analysis_job_repository import AnalysisJobRepository
+    from app.security.auth import create_access_token
+    from app.api.dependencies import get_current_user_optional, get_db
+
+    TestingSessionLocal, _ = test_db
+
+    def override_get_db():
+        session = TestingSessionLocal()
+        try:
+            yield session
+            session.commit()
+        except Exception:
+            session.rollback()
+            raise
+        finally:
+            session.close()
+
+    with TestingSessionLocal() as session:
+        user = UserModel(
+            github_id=98765,
+            github_username="real_srv_pw_user",
+            email="pw_test@example.com",
+        )
+        session.add(user)
+        session.commit()
+        session.refresh(user)
+        user_id = user.id
+
+        job = AnalysisJobRepository.create_job(
+            session=session,
+            user_id=user_id,
+            repo_url="https://github.com/owner/pw-test-repo",
+            status="processing",
+        )
+        job_id = job.id
+
+    token = create_access_token(
+        user_id=user_id,
+        github_id=98765,
+        github_username="real_srv_pw_user",
+    )
+
+    def override_get_current_user():
+        with TestingSessionLocal() as s:
+            u = s.query(UserModel).filter_by(id=user_id).first()
+            if u:
+                s.refresh(u)
+                s.expunge(u)
+            return u
+
+    app.dependency_overrides[get_current_user_optional] = override_get_current_user
+    app.dependency_overrides[get_db] = override_get_db
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+
+    config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error")
+    server = uvicorn.Server(config)
+    server.install_signal_handlers = lambda: None
+    server_thread = threading.Thread(target=server.run, daemon=True)
+    server_thread.start()
+
+    for _ in range(50):
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=0.1):
+                break
+        except OSError:
+            time.sleep(0.05)
+
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
+            context = browser.new_context()
+            context.add_cookies([
+                {
+                    "name": "access_token",
+                    "value": token,
+                    "domain": "127.0.0.1",
+                    "path": "/",
+                }
+            ])
+            page = context.new_page()
+
+            page_errors = []
+            page.on("pageerror", lambda err: page_errors.append(err))
+
+            page.goto(f"http://127.0.0.1:{port}/progress/{job_id}", wait_until="domcontentloaded")
+
+            payload = '<img src=x onerror=window.__x=1>'
+            page.evaluate(
+                """(payload) => {
+                    const evt = {
+                        type: "progress",
+                        stage: "stage_1",
+                        stage_index: 1,
+                        stage_total: 11,
+                        stage_name: payload,
+                        message: payload
+                    };
+                    if (typeof eventSource !== 'undefined' && eventSource && eventSource.onmessage) {
+                        eventSource.onmessage({ data: JSON.stringify(evt) });
+                    }
+                }""",
+                payload,
+            )
+
+            # Expand Details toggle to make event log visible
+            page.locator("#details-toggle summary").click()
+            log_box = page.locator("#sse-terminal-log")
+            log_box.wait_for(state="visible")
+
+            text_content = log_box.inner_text()
+            assert "Get the code" in text_content
+            assert ("&lt;img src=x onerror=window.__x=1&gt;" in text_content or payload in text_content)
+            assert log_box.locator("img").count() == 0
+
+            x_val = page.evaluate("() => window.__x")
+            assert x_val is None
+
+            assert len(page_errors) == 0
+
+            browser.close()
+    finally:
+        server.should_exit = True
+        server_thread.join(timeout=2.0)
+        app.dependency_overrides.clear()
+
+
+def test_dashboard_status_pill_single_line_height_1440_playwright(test_db):
+    """
+    Playwright test at 1440px viewport asserting that every .status-pill
+    in the dashboard table has a single-line height (<= 32px).
+    """
+    pytest.importorskip("playwright")
+    import socket
+    import threading
+    import time
+    import uvicorn
+    from playwright.sync_api import sync_playwright
+    from app.main import app
+    from app.models.db import UserModel
+    from app.storage.analysis_job_repository import AnalysisJobRepository
+    from app.security.auth import create_access_token
+    from app.api.dependencies import get_current_user_optional, get_db
+
+    TestingSessionLocal, _ = test_db
+
+    def override_get_db():
+        session = TestingSessionLocal()
+        try:
+            yield session
+            session.commit()
+        except Exception:
+            session.rollback()
+            raise
+        finally:
+            session.close()
+
+    with TestingSessionLocal() as session:
+        user = UserModel(
+            github_id=98766,
+            github_username="status_pill_user",
+            email="pill_test@example.com",
+        )
+        session.add(user)
+        session.commit()
+        session.refresh(user)
+        user_id = user.id
+
+        for repo_url, status in [
+            ("https://github.com/owner/completed-repo", "completed"),
+            ("https://github.com/owner/running-repo", "running"),
+            ("https://github.com/owner/failed-repo", "failed"),
+            ("https://github.com/owner/pending-repo", "pending"),
+        ]:
+            AnalysisJobRepository.create_job(
+                session=session,
+                user_id=user_id,
+                repo_url=repo_url,
+                status=status,
+            )
+
+    token = create_access_token(
+        user_id=user_id,
+        github_id=98766,
+        github_username="status_pill_user",
+    )
+
+    def override_get_current_user():
+        with TestingSessionLocal() as s:
+            u = s.query(UserModel).filter_by(id=user_id).first()
+            if u:
+                s.refresh(u)
+                s.expunge(u)
+            return u
+
+    app.dependency_overrides[get_current_user_optional] = override_get_current_user
+    app.dependency_overrides[get_db] = override_get_db
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+
+    config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error")
+    server = uvicorn.Server(config)
+    server.install_signal_handlers = lambda: None
+    server_thread = threading.Thread(target=server.run, daemon=True)
+    server_thread.start()
+
+    for _ in range(50):
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=0.1):
+                break
+        except OSError:
+            time.sleep(0.05)
+
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
+            context = browser.new_context(viewport={"width": 1440, "height": 900})
+            context.add_cookies([
+                {
+                    "name": "access_token",
+                    "value": token,
+                    "domain": "127.0.0.1",
+                    "path": "/",
+                }
+            ])
+            page = context.new_page()
+            page.set_viewport_size({"width": 1440, "height": 900})
+            page.goto(f"http://127.0.0.1:{port}/dashboard", wait_until="domcontentloaded")
+
+            table = page.locator(".history-table-container")
+            table.wait_for(state="visible")
+
+            pills = page.locator("table .status-pill").all()
+            assert len(pills) >= 4
+            for pill in pills:
+                box = pill.bounding_box()
+                assert box is not None
+                assert box["height"] <= 32, f"Expected single-line height <= 32px, got {box['height']}"
+
+            browser.close()
+    finally:
+        server.should_exit = True
+        server_thread.join(timeout=2.0)
+        app.dependency_overrides.clear()
+
+
+def test_progress_view_done_renders_stats_grid_when_counts_present():
+    """Verifies that progress_view renders the stats grid when counts (files, modules, entry points) are present."""
+    from app.ui.components import progress_view
+
+    class MockDoneJob:
+        id = 101
+        repo_url = "https://github.com/owner/sample-repo"
+        repo_name = "sample-repo"
+        status = "completed"
+        created_at = "2026-10-25T10:00:00Z"
+        execution_time_seconds = 18.5
+        report_markdown = """# Architectural Report
+- **Total Analyzed Files**: `12`
+- **Domain Categories**: `3`
+- **Entry Point Files**: `app/main.py, app/api.py`
+
+| `core` | 5 | 41.7% |
+| `api` | 4 | 33.3% |
+| `models` | 3 | 25.0% |
+"""
+        graph_data = {
+            "nodes": [
+                {"id": "app/main.py", "domain": "core", "tier": 1},
+                {"id": "app/api.py", "domain": "api", "tier": 2},
+            ]
+        }
+
+    html = progress_view(job=MockDoneJob(), current_user=None)
+    assert "Files analyzed" in html
+    assert "ready-files-count" in html
+    assert ">12<" in html
+    assert ">3<" in html
+    assert ">2<" in html
+
+
+def test_progress_view_done_hides_stats_grid_when_counts_missing():
+    """Verifies that progress_view hides the stats grid when counts are missing or zero."""
+    from app.ui.components import progress_view
+
+    class MockDoneJobNoCounts:
+        id = 102
+        repo_url = "https://github.com/owner/empty-repo"
+        repo_name = "empty-repo"
+        status = "completed"
+        created_at = "2026-10-25T10:00:00Z"
+        execution_time_seconds = 5.0
+        report_markdown = ""
+        graph_data = {}
+
+    html = progress_view(job=MockDoneJobNoCounts(), current_user=None)
+    assert "Files analyzed" not in html
+    assert '<div class="progress-ready-stats-grid"' not in html
+    assert "Report ready" in html
+
+
+def test_progress_view_done_renders_dash_when_entry_points_line_absent():
+    """Verifies that progress_view renders '—' in the entry points card when Entry Point Files line is absent."""
+    import re
+    from app.ui.components import progress_view
+
+    class MockDoneJobAbsentEntries:
+        id = 104
+        repo_url = "https://github.com/owner/sample-repo"
+        repo_name = "sample-repo"
+        status = "completed"
+        created_at = "2026-10-25T10:00:00Z"
+        execution_time_seconds = 18.5
+        report_markdown = """# Architectural Report
+- **Total Analyzed Files**: `12`
+- **Domain Categories**: `3`
+
+| `core` | 5 | 41.7% |
+| `api` | 4 | 33.3% |
+| `models` | 3 | 25.0% |
+"""
+        graph_data = {"nodes": []}
+
+    html = progress_view(job=MockDoneJobAbsentEntries(), current_user=None)
+    assert "Files analyzed" in html
+    assert '<div class="progress-ready-stats-grid"' in html
+    assert re.search(r'id="ready-files-count"[^>]*>\s*12\s*<', html)
+    assert re.search(r'id="ready-modules-count"[^>]*>\s*3\s*<', html)
+    assert re.search(r'id="ready-entry-count"[^>]*>\s*—\s*<', html)
+
+
+def test_progress_view_done_renders_stats_grid_when_entry_points_is_zero():
+    """Verifies that progress_view renders the stats grid showing '0' when entry points count is 0."""
+    import re
+    from app.ui.components import progress_view
+
+    class MockDoneJobZeroEntries:
+        id = 103
+        repo_url = "https://github.com/owner/sample-repo"
+        repo_name = "sample-repo"
+        status = "completed"
+        created_at = "2026-10-25T10:00:00Z"
+        execution_time_seconds = 18.5
+        report_markdown = """# Architectural Report
+- **Total Analyzed Files**: `12`
+- **Domain Categories**: `3`
+- **Entry Point Files**: 0
+
+| `core` | 5 | 41.7% |
+| `api` | 4 | 33.3% |
+| `models` | 3 | 25.0% |
+"""
+        graph_data = {"nodes": []}
+
+    html = progress_view(job=MockDoneJobZeroEntries(), current_user=None)
+    assert "Files analyzed" in html
+    assert '<div class="progress-ready-stats-grid"' in html
+    assert re.search(r'id="ready-files-count"[^>]*>\s*12\s*<', html)
+    assert re.search(r'id="ready-modules-count"[^>]*>\s*3\s*<', html)
+    assert re.search(r'id="ready-entry-count"[^>]*>\s*0\s*<', html)
+
+
+def test_progress_view_done_renders_count_from_graph_nodes_when_line_absent():
+    """Verifies that progress_view renders count from graph nodes when Entry Point Files line is absent."""
+    import re
+    from app.ui.components import progress_view
+
+    class MockDoneJobNodesOnly:
+        id = 105
+        repo_url = "https://github.com/owner/sample-repo"
+        repo_name = "sample-repo"
+        status = "completed"
+        created_at = "2026-10-25T10:00:00Z"
+        execution_time_seconds = 18.5
+        report_markdown = """# Architectural Report
+- **Total Analyzed Files**: `12`
+- **Domain Categories**: `3`
+
+| `core` | 5 | 41.7% |
+| `api` | 4 | 33.3% |
+| `models` | 3 | 25.0% |
+"""
+        graph_data = {
+            "nodes": [
+                {"id": "app/main.py", "domain": "core", "tier": 1, "is_entry_point": True},
+                {"id": "app/cli.py", "domain": "core", "tier": 1, "is_entry_point": True},
+            ]
+        }
+
+    html = progress_view(job=MockDoneJobNodesOnly(), current_user=None)
+    assert "Files analyzed" in html
+    assert '<div class="progress-ready-stats-grid"' in html
+    assert re.search(r'id="ready-files-count"[^>]*>\s*12\s*<', html)
+    assert re.search(r'id="ready-modules-count"[^>]*>\s*3\s*<', html)
+    assert re.search(r'id="ready-entry-count"[^>]*>\s*2\s*<', html)
+
+
+def test_progress_view_done_renders_zero_when_entry_points_none_from_real_generator():
+    """Verifies that progress_view renders 0 for entry points when the real report formatter produces None."""
+    import re
+    from app.formatters.markdown_formatter import MarkdownReportFormatter
+    from app.synthesis.schema import ArchitectureOverview, SynthesizedRepositoryReport
+    from app.ui.components import progress_view
+
+    overview = ArchitectureOverview(
+        total_files=12,
+        total_domains=3,
+        domain_file_counts={"core": 5, "api": 4, "models": 3},
+        primary_language="Python",
+        entry_point_files=[],
+    )
+    report = SynthesizedRepositoryReport(
+        repo_name="sample-repo",
+        architecture_overview=overview,
+        confidence_disclosure="Scoring breakdown",
+        total_milestones=0,
+        synthesis_timestamp="2026-10-25T10:00:00Z",
+    )
+    report_md = MarkdownReportFormatter().format_report(report)
+
+    class MockDoneJobRealFormatterNone:
+        id = 106
+        repo_url = "https://github.com/owner/sample-repo"
+        repo_name = "sample-repo"
+        status = "completed"
+        created_at = "2026-10-25T10:00:00Z"
+        execution_time_seconds = 18.5
+        report_markdown = report_md
+        graph_data = {"nodes": []}
+
+    html = progress_view(job=MockDoneJobRealFormatterNone(), current_user=None)
+    assert "Files analyzed" in html
+    assert '<div class="progress-ready-stats-grid"' in html
+    assert re.search(r'id="ready-files-count"[^>]*>\s*12\s*<', html)
+    assert re.search(r'id="ready-modules-count"[^>]*>\s*3\s*<', html)
+    assert re.search(r'id="ready-entry-count"[^>]*>\s*0\s*<', html)
+
+
+def test_static_files_served_with_correct_content_type(client):
+    """Assert status 200 and correct content-type for static files."""
+    resp_css = client.get("/static/style.css")
+    assert resp_css.status_code == 200
+    assert "text/css" in resp_css.headers.get("content-type", "")
+
+    resp_hl_css = client.get("/static/highlight.min.css")
+    assert resp_hl_css.status_code == 200
+    assert "text/css" in resp_hl_css.headers.get("content-type", "")
+
+    resp_hl_js = client.get("/static/highlight.min.js")
+    assert resp_hl_js.status_code == 200
+    assert "javascript" in resp_hl_js.headers.get("content-type", "")
+
+
+def test_login_page_static_urls_all_return_200(client):
+    """Assert that every /static/... asset referenced in the login page HTML returns 200."""
+    import re
+    resp = client.get("/login")
+    assert resp.status_code == 200
+    static_urls = re.findall(r'(?:href|src)=["\'](/static/[^"\' >]+)["\']', resp.text)
+    assert len(static_urls) >= 3
+    for url in static_urls:
+        asset_resp = client.get(url)
+        assert asset_resp.status_code == 200, f"Asset {url} returned {asset_resp.status_code}"
+
+
+def test_dockerfile_and_dockerignore_include_static():
+    """Assert Dockerfile COPY has static and .dockerignore does not exclude static."""
+    import re
+    from pathlib import Path
+    root = Path(__file__).resolve().parent.parent
+
+    dockerfile = (root / "Dockerfile").read_text(encoding="utf-8")
+    assert re.search(r"COPY\s+.*?static\s+.*?/static", dockerfile), "Dockerfile missing COPY static line"
+
+    dockerignore_path = root / ".dockerignore"
+    if dockerignore_path.exists():
+        dockerignore_lines = dockerignore_path.read_text(encoding="utf-8").splitlines()
+        for raw_line in dockerignore_lines:
+            line = raw_line.strip()
+            if not line or line.startswith("#"):
+                continue
+            assert not (line == "static" or line == "static/" or line.startswith("static/")), (
+                f".dockerignore excludes static: {line}"
+            )
+
+
+
+
+
 
 

@@ -1,169 +1,83 @@
-"""Strict HTML Sanitization and Safe Markdown Renderer for XSS Defense (Prompt 3)."""
+"""Shim module re-exporting sanitizer functionality from the active frontend."""
 
-import html
-import re
-from typing import Optional
+import importlib
+import sys
+import types
+from typing import Any, List
 
-
-def sanitize_text(raw_text: Optional[str]) -> str:
-    """
-    Rigorously escapes all HTML special characters (&, <, >, ", ') to prevent XSS.
-    Ensures attacker-controlled strings like '<script>alert(1)</script>' render completely inert.
-    """
-    if raw_text is None:
-        return ""
-    return html.escape(str(raw_text), quote=True)
+from app.ui import active_frontend
 
 
-def truncate_text_clean(text: Optional[str], max_chars: int = 85, ellipsis: str = "…") -> str:
-    """
-    Cleanly truncates text at the nearest preceding word boundary without dangling punctuation,
-    stray underscores, or broken mid-word tokens.
-    """
-    if not text:
-        return ""
-    clean = str(text).strip()
-    if len(clean) <= max_chars:
-        return clean
+class _SanitizerShim(types.ModuleType):
+    """Dynamically proxies attributes to app.frontend2.sanitizer or falls back to app.frontend1.sanitizer."""
 
-    truncated = clean[:max_chars]
-    # Check if there is a word boundary (space) in the slice
-    last_space = truncated.rfind(" ")
-    if last_space > 0:
-        truncated = truncated[:last_space]
+    def __init__(self, name: str):
+        super().__init__(name)
+        self._orig = {}
 
-    # Strip any trailing punctuation, spaces, or stray symbols (e.g. _, -, :, ;, ,, .)
-    truncated = truncated.rstrip(" _-,:;.!?/\t\n\r")
-    if not truncated:
-        truncated = clean[:max_chars].rstrip(" _-,:;.!?/\t\n\r")
+    def __getattr__(self, name: str) -> Any:
+        version = active_frontend()
+        if version == "2":
+            try:
+                mod2 = importlib.import_module("app.frontend2.sanitizer")
+                if hasattr(mod2, name):
+                    return getattr(mod2, name)
+            except (ImportError, ModuleNotFoundError):
+                pass
 
-    return truncated + ellipsis
+        try:
+            mod1 = importlib.import_module("app.frontend1.sanitizer")
+            if hasattr(mod1, name):
+                return getattr(mod1, name)
+        except (ImportError, ModuleNotFoundError):
+            pass
+
+        raise AttributeError(f"module 'app.ui.sanitizer' has no attribute '{name}'")
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        if name == "_orig":
+            super().__setattr__(name, value)
+            return
+
+        mod1 = sys.modules.get("app.frontend1.sanitizer")
+        if mod1 is not None and hasattr(mod1, name):
+            if name not in self._orig:
+                self._orig[name] = getattr(mod1, name)
+            setattr(mod1, name, value)
+
+        mod2 = sys.modules.get("app.frontend2.sanitizer")
+        if mod2 is not None and hasattr(mod2, name):
+            setattr(mod2, name, value)
+
+        super().__setattr__(name, value)
+
+    def __delattr__(self, name: str) -> None:
+        if name in self._orig:
+            mod1 = sys.modules.get("app.frontend1.sanitizer")
+            if mod1 is not None:
+                setattr(mod1, name, self._orig.pop(name))
+
+        super().__delattr__(name)
+
+    def __dir__(self) -> List[str]:
+        names = set(super().__dir__())
+        version = active_frontend()
+        if version == "2":
+            try:
+                mod2 = importlib.import_module("app.frontend2.sanitizer")
+                names.update(dir(mod2))
+            except (ImportError, ModuleNotFoundError):
+                pass
+        try:
+            mod1 = importlib.import_module("app.frontend1.sanitizer")
+            names.update(dir(mod1))
+        except (ImportError, ModuleNotFoundError):
+            pass
+        return sorted(names)
 
 
-def render_safe_markdown(markdown_text: Optional[str]) -> str:
-    """
-    Safely converts Markdown text into structured HTML while strictly neutralizing XSS injections.
-    
-    Security Workflow:
-    1. First, all raw text is escaped so embedded HTML tags (<script>, <img>, <iframe>) become harmless text entities.
-    2. Then, markdown syntax (code blocks, headers, bold, italics, bullet lists, blockquotes) is safely expanded into valid semantic HTML.
-    """
-    if not markdown_text:
-        return "<p class='text-muted'>No report content available.</p>"
-
-    # 1. Escape all raw HTML entities first (Defense in depth)
-    escaped = html.escape(markdown_text, quote=True)
-
-    # 2. Extract and protect code blocks
-    code_blocks = []
-    def save_code_block(match):
-        lang = match.group(1) or ""
-        code = match.group(2)
-        idx = len(code_blocks)
-        code_blocks.append(f"<pre class='code-block'><code class='language-{lang}'>{code}</code></pre>")
-        return f"__CODE_BLOCK_{idx}__"
-
-    # Match ```lang ... ```
-    escaped = re.sub(r"```([a-zA-Z0-9_-]*)\n?(.*?)```", save_code_block, escaped, flags=re.DOTALL)
-
-    # 3. Process inline formatting
-    # Inline code: `code`
-    escaped = re.sub(r"`([^`]+)`", r"<code class='inline-code'>\1</code>", escaped)
-    # Bold: **text**
-    escaped = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", escaped)
-    # Italic: *text*
-    escaped = re.sub(r"\*([^*]+)\*", r"<em>\1</em>", escaped)
-
-    # 4. Process line-by-line structures (Headers, lists, blockquotes, tables, paragraphs)
-    lines = escaped.split("\n")
-    html_lines = []
-    in_list = False
-    in_table = False
-    table_is_header = True
-
-    for line in lines:
-        stripped = line.strip()
-        if not stripped:
-            if in_list:
-                html_lines.append("</ul>")
-                in_list = False
-            if in_table:
-                html_lines.append("</tbody></table></div>")
-                in_table = False
-            html_lines.append("<br/>")
-            continue
-
-        # Markdown Tables: lines starting and ending with |
-        if stripped.startswith("|") and stripped.endswith("|"):
-            if in_list:
-                html_lines.append("</ul>")
-                in_list = False
-            # Check if separator row (| :--- | :--- |)
-            if re.match(r"^\|[\s:\-+|]+\|$", stripped):
-                table_is_header = False
-                continue
-
-            cells = [c.strip() for c in stripped.strip("|").split("|")]
-            if not in_table:
-                html_lines.append("<div class='table-responsive'><table class='report-table'>")
-                html_lines.append("<thead><tr>" + "".join(f"<th>{c}</th>" for c in cells) + "</tr></thead><tbody>")
-                in_table = True
-                table_is_header = False
-            else:
-                html_lines.append("<tr>" + "".join(f"<td>{c}</td>" for c in cells) + "</tr>")
-            continue
-        else:
-            if in_table:
-                html_lines.append("</tbody></table></div>")
-                in_table = False
-
-        # Headers
-        if stripped.startswith("### "):
-            if in_list:
-                html_lines.append("</ul>")
-                in_list = False
-            html_lines.append(f"<h3 class='report-h3'>{stripped[4:]}</h3>")
-        elif stripped.startswith("## "):
-            if in_list:
-                html_lines.append("</ul>")
-                in_list = False
-            html_lines.append(f"<h2 class='report-h2'>{stripped[3:]}</h2>")
-        elif stripped.startswith("# "):
-            if in_list:
-                html_lines.append("</ul>")
-                in_list = False
-            html_lines.append(f"<h1 class='report-h1'>{stripped[2:]}</h1>")
-        # Blockquotes
-        elif stripped.startswith("&gt; "):
-            if in_list:
-                html_lines.append("</ul>")
-                in_list = False
-            html_lines.append(f"<blockquote class='report-quote'>{stripped[5:]}</blockquote>")
-        # Unordered Lists
-        elif stripped.startswith("- ") or stripped.startswith("* "):
-            if not in_list:
-                html_lines.append("<ul class='report-list'>")
-                in_list = True
-            html_lines.append(f"<li>{stripped[2:]}</li>")
-        else:
-            if in_list:
-                html_lines.append("</ul>")
-                in_list = False
-            # Check if placeholder
-            if stripped.startswith("__CODE_BLOCK_"):
-                html_lines.append(stripped)
-            else:
-                html_lines.append(f"<p class='report-p'>{stripped}</p>")
-
-    if in_list:
-        html_lines.append("</ul>")
-    if in_table:
-        html_lines.append("</tbody></table></div>")
-
-    final_html = "\n".join(html_lines)
-
-    # Restore code blocks
-    for idx, block in enumerate(code_blocks):
-        final_html = final_html.replace(f"__CODE_BLOCK_{idx}__", block)
-
-    return final_html
+_shim = _SanitizerShim(__name__)
+_shim.__file__ = __file__
+_shim.__doc__ = __doc__
+_shim.__path__ = []
+sys.modules[__name__] = _shim

@@ -1,6 +1,6 @@
 """Layer 11: Pipeline Orchestration & Execution Engine.
 
-Orchestrates the 11-layer architecture into a unified execution pipeline with real-time
+Orchestrates the Backtrace architecture into a unified execution pipeline with real-time
 progress tracking, stage isolation, and error boundaries.
 """
 
@@ -43,8 +43,13 @@ from app.utils.logging import get_logger, set_run_id
 logger = get_logger("orchestrator", layer="orchestration")
 
 
+class PipelineCancelled(Exception):
+    """Raised when an in-progress pipeline job is cooperatively cancelled by user."""
+    pass
+
+
 class PipelineOrchestrator:
-    """Master orchestrator executing the 11-layer reverse engineering pipeline."""
+    """Master orchestrator executing the Backtrace reverse engineering pipeline."""
 
     def __init__(self):
         # Register all Layer 2 parsers
@@ -108,11 +113,15 @@ class PipelineOrchestrator:
             if progress_callback:
                 try:
                     progress_callback(ev)
+                except PipelineCancelled:
+                    raise
                 except Exception:
                     pass
             if heartbeat_callback:
                 try:
                     heartbeat_callback()
+                except PipelineCancelled:
+                    raise
                 except Exception:
                     pass
 
@@ -216,7 +225,12 @@ class PipelineOrchestrator:
                 file_contents=file_contents,
             )
             c_res = self.stage_c.compute_confidence_scores(b_res, commit_history=hist_res)
-            d_res = self.stage_d.generate_narration(c_res, b_res, file_contents=file_contents, llm_provider=llm_provider)
+            effective_llm_provider = llm_provider
+            if effective_llm_provider is None:
+                from app.sequence.llm_client import get_default_llm_provider
+                effective_llm_provider = get_default_llm_provider()
+            self.stage_d.reset_run()
+            d_res = self.stage_d.generate_narration(c_res, b_res, file_contents=file_contents, llm_provider=effective_llm_provider)
             metrics_collector.record_layer_metric("layer_6_sequence_reasoning", (time.time() - s4_start) * 1000, run_id=active_run_id)
 
             # -------------------------------------------------------------
@@ -225,6 +239,10 @@ class PipelineOrchestrator:
             current_stage = PipelineStage.SYNTHESIS
             s5_start = time.time()
             emit(PipelineStage.SYNTHESIS, 90.0, "Synthesizing unified repository architecture and formatting outputs")
+            synth_metadata: Dict[str, Any] = {}
+            if c_res and hasattr(c_res, "repo_confidence_summary") and c_res.repo_confidence_summary:
+                synth_metadata["confidence_summary"] = c_res.repo_confidence_summary.model_dump()
+
             synth_report = self.synthesis_engine.synthesize(
                 repo_name=repo_name,
                 segmentation_result=seg_result,
@@ -232,6 +250,7 @@ class PipelineOrchestrator:
                 parsed_files=parsed_nodes,
                 rag_engine=rag_engine,
                 file_contents=file_contents,
+                metadata=synth_metadata,
             )
 
             md_out = self.md_formatter.format_report(synth_report)
@@ -250,6 +269,8 @@ class PipelineOrchestrator:
                     md_out += f"- `{pe.get('path', 'unknown')}` ({pe.get('language', 'unknown')}): {pe.get('error_message', '')}\n"
 
             graph_out = self.graph_formatter.format_json_dag(synth_report)
+            if "confidence_summary" in synth_metadata and "confidence_summary" not in graph_out:
+                graph_out["confidence_summary"] = synth_metadata["confidence_summary"]
             quiz_out = self.quiz_formatter.generate_quiz(synth_report)
             metrics_collector.record_layer_metric("layer_7_synthesis", (time.time() - s5_start) * 1000, run_id=active_run_id)
 
@@ -257,6 +278,7 @@ class PipelineOrchestrator:
             elapsed = time.time() - start_time
             metrics_collector.record_pipeline_run(active_run_id, True, elapsed)
 
+            final_narration_src = getattr(synth_report, "narration_source", "template") if synth_report else "template"
             return PipelineResult(
                 success=True,
                 repo_name=repo_name,
@@ -269,8 +291,12 @@ class PipelineOrchestrator:
                 uncategorized_files=uncategorized_files,
                 run_id=active_run_id,
                 execution_time_seconds=elapsed,
+                narration_source=final_narration_src,
             )
 
+        except PipelineCancelled:
+            logger.info("Pipeline execution cancelled cooperatively by user.", extra={"run_id": active_run_id})
+            raise
         except Exception as e:
             logger.error(
                 f"Pipeline execution failed during stage '{current_stage.value}': {e}",

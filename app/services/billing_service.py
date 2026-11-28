@@ -3,34 +3,42 @@
 import os
 import time
 from datetime import datetime, timezone, timedelta
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, Optional, Tuple, Union
 
 import stripe
 from sqlalchemy.orm import Session
 
 from app.models.db import SubscriptionModel, UserModel, utc_now
 from app.storage.billing_repository import BillingRepository
+from app.core.config import billing_enabled
 
 # Stripe & Quota Configuration
 def _get_billing_setting(attr: str, default: Any = "") -> Any:
     env_val = os.getenv(attr)
     if env_val is not None and str(env_val).strip():
+        if isinstance(default, bool):
+            return str(env_val).strip().lower() not in ("0", "false", "no", "off")
         return env_val
     try:
         from app.core.config import get_settings
         settings = get_settings()
         val = getattr(settings, attr, None)
-        if val is not None and str(val).strip():
-            return val
+        if val is not None:
+            if isinstance(default, bool):
+                return bool(val)
+            if str(val).strip():
+                return val
     except Exception:
         pass
     return default
 
 
+STRIPE_BILLING_ENABLED: bool = billing_enabled()
 STRIPE_API_KEY: str = str(_get_billing_setting("STRIPE_SECRET_KEY", os.getenv("STRIPE_API_KEY", os.getenv("STRIPE_SECRET_KEY", ""))))
 STRIPE_WEBHOOK_SECRET: str = str(_get_billing_setting("STRIPE_WEBHOOK_SECRET", os.getenv("STRIPE_WEBHOOK_SECRET", "")))
 STRIPE_PRICE_ID: str = str(_get_billing_setting("STRIPE_PRICE_ID_PRO", os.getenv("STRIPE_PRICE_ID", "price_backtrace_pro_monthly")))
-FREE_TIER_MONTHLY_QUOTA: int = int(_get_billing_setting("FREE_TIER_MONTHLY_LIMIT", os.getenv("FREE_TIER_MONTHLY_QUOTA", "5")))
+STRIPE_FREE_TIER_MONTHLY_QUOTA: int = int(_get_billing_setting("FREE_TIER_MONTHLY_LIMIT", os.getenv("FREE_TIER_MONTHLY_QUOTA", "5")))
+FREE_TIER_MONTHLY_QUOTA: int = STRIPE_FREE_TIER_MONTHLY_QUOTA
 
 DEFAULT_SUCCESS_URL: str = str(_get_billing_setting(
     "STRIPE_SUCCESS_URL", os.getenv("STRIPE_SUCCESS_URL", "http://localhost:8000/dashboard?session_id={CHECKOUT_SESSION_ID}")
@@ -59,75 +67,24 @@ class BillingService:
     @classmethod
     def get_pro_price_details(cls, price_id: Optional[str] = None) -> Dict[str, Any]:
         """
-        Dynamically fetches the Stripe Price object for the Pro subscription tier.
-        Caches the response in-memory for 1 hour to prevent latency and API rate-limiting.
+        Returns Pro subscription price display details without calling Stripe API.
         """
-        api_key = _get_billing_setting("STRIPE_SECRET_KEY", os.getenv("STRIPE_API_KEY", STRIPE_API_KEY))
-        if api_key:
-            stripe.api_key = api_key
+        pro_price_display = os.getenv("PRO_PRICE_DISPLAY")
+        if not pro_price_display:
+            try:
+                from app.core.config import get_settings
+                pro_price_display = getattr(get_settings(), "PRO_PRICE_DISPLAY", "$9 / month")
+            except Exception:
+                pro_price_display = "$9 / month"
 
-        p_id = price_id or _get_billing_setting("STRIPE_PRICE_ID_PRO", os.getenv("STRIPE_PRICE_ID", STRIPE_PRICE_ID))
-        if not p_id:
-            return {
-                "price_id": None,
-                "unit_amount": None,
-                "amount_formatted": "Upgrade",
-                "currency": "usd",
-                "interval": "month",
-            }
-
-        now = time.time()
-        if p_id in cls._price_cache:
-            cached_time, cached_data = cls._price_cache[p_id]
-            if now - cached_time < cls._PRICE_CACHE_TTL:
-                return cached_data
-
-        try:
-            price_obj = stripe.Price.retrieve(p_id)
-            unit_amount = getattr(price_obj, "unit_amount", 0)
-            currency = getattr(price_obj, "currency", "usd").lower()
-            recurring = getattr(price_obj, "recurring", None)
-            interval = recurring.get("interval", "month") if recurring else "month"
-
-            # Dynamic Currency Formatting
-            symbol_map = {
-                "usd": "$",
-                "inr": "₹",
-                "eur": "€",
-                "gbp": "£",
-                "cad": "CA$",
-                "aud": "A$",
-                "jpy": "¥",
-            }
-            symbol = symbol_map.get(currency, f"{currency.upper()} ")
-
-            if currency in ["jpy", "krw"]:
-                amount_formatted = f"{symbol}{unit_amount:,}"
-            else:
-                amount_decimal = unit_amount / 100.0
-                if amount_decimal.is_integer():
-                    amount_formatted = f"{symbol}{int(amount_decimal)}"
-                else:
-                    amount_formatted = f"{symbol}{amount_decimal:.2f}"
-
-            result = {
-                "price_id": p_id,
-                "unit_amount": unit_amount,
-                "currency": currency,
-                "interval": interval,
-                "amount_formatted": amount_formatted,
-            }
-            cls._price_cache[p_id] = (now, result)
-            return result
-        except Exception as exc:
-            return {
-                "price_id": p_id,
-                "unit_amount": None,
-                "amount_formatted": "Upgrade to Pro",
-                "currency": "usd",
-                "interval": "month",
-                "error": str(exc),
-            }
+        return {
+            "price_id": price_id,
+            "unit_amount": None,
+            "amount_formatted": pro_price_display,
+            "currency": "usd",
+            "interval": "month",
+            "price_display": pro_price_display,
+        }
 
     @staticmethod
     def get_quota_limit() -> int:
@@ -147,6 +104,9 @@ class BillingService:
         Creates a hosted Stripe Checkout Session for upgrading to the Paid tier.
         Zero PCI scope: Raw credit card data never touches Backtrace application code.
         """
+        if not billing_enabled():
+            raise BillingServiceError("Billing service is disabled on this instance.", status_code=404)
+
         api_key = _get_billing_setting("STRIPE_SECRET_KEY", os.getenv("STRIPE_API_KEY", STRIPE_API_KEY))
         if api_key:
             stripe.api_key = api_key
@@ -161,7 +121,6 @@ class BillingService:
 
         checkout_kwargs: Dict[str, Any] = {
             "mode": "subscription",
-            "payment_method_types": ["card"],
             "line_items": [
                 {
                     "price": p_id,
@@ -185,6 +144,8 @@ class BillingService:
         try:
             checkout_session = stripe.checkout.Session.create(**checkout_kwargs)
             return checkout_session.url
+        except stripe.error.StripeError:
+            raise
         except Exception as exc:
             raise BillingServiceError(f"Stripe Checkout error: {exc}", status_code=502)
 
@@ -199,6 +160,9 @@ class BillingService:
         Creates a hosted Stripe Customer Portal Session for subscription management.
         Guarantees users can only access their own customer portal.
         """
+        if not billing_enabled():
+            raise BillingServiceError("Billing service is disabled on this instance.", status_code=404)
+
         if not stripe.api_key and STRIPE_API_KEY:
             stripe.api_key = STRIPE_API_KEY
 
@@ -231,6 +195,9 @@ class BillingService:
         Verifies the cryptographic HMAC-SHA256 signature on incoming Stripe webhooks.
         Rejects spoofed requests missing or failing signature verification.
         """
+        if not billing_enabled():
+            raise BillingServiceError("Billing service is disabled on this instance.", status_code=503)
+
         secret = webhook_secret or _get_billing_setting("STRIPE_WEBHOOK_SECRET", STRIPE_WEBHOOK_SECRET)
         if not sig_header:
             raise BillingServiceError("Missing Stripe-Signature header", status_code=400)
@@ -402,23 +369,32 @@ class BillingService:
             "tier": "paid" if is_paid else "free",
             "subscription_status": sub.status if sub else "inactive",
             "monthly_usage": current_usage,
+            "quota_used": current_usage,
             "monthly_quota": quota_limit,
+            "quota_limit": quota_limit,
             "is_quota_exceeded": False if is_paid else (current_usage >= quota_limit),
             "current_period_end": sub.current_period_end.isoformat() if sub and sub.current_period_end else None,
         }
+
+    @classmethod
+    def refund_quota(cls, user_or_id: Union[UserModel, int], session: Session, job_id: Optional[Union[int, str]] = None) -> bool:
+        """Decrements the user's monthly quota usage by removing their usage event."""
+        user_id = user_or_id.id if isinstance(user_or_id, UserModel) else int(user_or_id)
+        return BillingRepository.refund_quota(session, user_id, job_id=job_id)
 
     @classmethod
     def check_and_consume_quota(
         cls,
         user: UserModel,
         session: Session,
+        job_id: Optional[Union[int, str]] = None,
     ) -> Tuple[bool, int, int, str]:
         """
         Concurrency-safe quota check and consumption for analysis pipeline execution.
-        
+
         Returns:
             (is_allowed: bool, current_usage: int, quota_limit: int, tier: str)
-            
+
         - Paid users: Bypass quota checks, record usage event, and return is_allowed=True.
         - Free users: If monthly_usage >= effective_quota, returns is_allowed=False without recording.
                       If monthly_usage < effective_quota, records usage event and returns is_allowed=True.
@@ -431,8 +407,15 @@ class BillingService:
             and (sub.current_period_end is None or sub.current_period_end > now)
         )
 
+        numeric_job_id: Optional[int] = None
+        if job_id is not None:
+            try:
+                numeric_job_id = int(job_id)
+            except (ValueError, TypeError):
+                pass
+
         if is_paid:
-            BillingRepository.record_usage_event(session, user.id, event_type="repo_analysis")
+            BillingRepository.record_usage_event(session, user.id, event_type="repo_analysis", job_id=numeric_job_id)
             current_usage = BillingRepository.get_monthly_usage_count(session, user.id)
             return True, current_usage, -1, "paid"
 
@@ -443,7 +426,7 @@ class BillingService:
             return False, current_usage, quota_limit, "free"
 
         # Consume quota by recording usage event
-        BillingRepository.record_usage_event(session, user.id, event_type="repo_analysis")
+        BillingRepository.record_usage_event(session, user.id, event_type="repo_analysis", job_id=numeric_job_id)
         session.flush()
         new_usage = BillingRepository.get_monthly_usage_count(session, user.id)
         return True, new_usage, quota_limit, "free"
@@ -540,4 +523,3 @@ class BillingService:
                     "tier": "paid",
                 }
             return {"success": False, "message": f"Unable to verify Stripe checkout session: {exc}"}
-

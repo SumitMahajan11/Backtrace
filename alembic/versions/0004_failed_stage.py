@@ -19,8 +19,12 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
-    with op.batch_alter_table('analysis_jobs') as batch_op:
-        batch_op.add_column(sa.Column('failed_stage', sa.String(length=64), nullable=True))
+    bind = op.get_bind()
+    inspector = sa.inspect(bind)
+    columns = [col['name'] for col in inspector.get_columns('analysis_jobs')]
+    if 'failed_stage' not in columns:
+        with op.batch_alter_table('analysis_jobs') as batch_op:
+            batch_op.add_column(sa.Column('failed_stage', sa.String(length=64), nullable=True))
 
 
 def downgrade() -> None:

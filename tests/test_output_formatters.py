@@ -75,7 +75,7 @@ def test_markdown_formatter_renders_full_document(sample_report):
 
 def test_graph_formatter_json_and_mermaid(sample_report):
     formatter = GraphExportFormatter()
-    
+
     # JSON DAG
     json_dag = formatter.format_json_dag(sample_report)
     assert json_dag["repo_name"] == "demo-repo"
@@ -102,8 +102,9 @@ def test_quiz_formatter_generates_educational_questions(sample_report):
 
     assert quiz["repo_name"] == "demo-repo"
     assert quiz["total_questions"] >= 2
-    assert any("Foundational Utilities" in q["question"] for q in quiz["questions"])
+    assert not any("Foundational Utilities" in q["question"] for q in quiz["questions"])
     for q in quiz["questions"]:
+        assert len(q["options"]) == 4
         assert "tier" in q
         assert isinstance(q["tier"], int)
 
@@ -122,16 +123,16 @@ def test_quiz_multiple_tiers_badge_rendering():
         cyclic_cluster_file_count=2,
         isolated_file_count=0,
     )
-    m0 = SynthesizedMilestone(
-        tier=0,
+    m1 = SynthesizedMilestone(
+        tier=1,
         title="Database Models",
         summary="Foundational models.",
         dominant_domain="database",
         files=["src/models.py"],
         confidence="high",
     )
-    m1 = SynthesizedMilestone(
-        tier=1,
+    m2 = SynthesizedMilestone(
+        tier=2,
         title="Core Subsystem (Cyclic)",
         summary="Cyclic core subsystem.",
         dominant_domain="core",
@@ -139,16 +140,16 @@ def test_quiz_multiple_tiers_badge_rendering():
         confidence="low",
         is_cyclic=True,
     )
-    m2 = SynthesizedMilestone(
-        tier=2,
+    m3 = SynthesizedMilestone(
+        tier=3,
         title="Service Layer",
         summary="Business service logic.",
         dominant_domain="core",
         files=["src/service.py"],
         confidence="medium",
     )
-    m3 = SynthesizedMilestone(
-        tier=3,
+    m4 = SynthesizedMilestone(
+        tier=4,
         title="API Server",
         summary="Top level API server.",
         dominant_domain="api",
@@ -159,7 +160,7 @@ def test_quiz_multiple_tiers_badge_rendering():
         repo_name="multitier-repo",
         architecture_overview=ov,
         confidence_disclosure="Multi-tier verification.",
-        milestones=[m0, m1, m2, m3],
+        milestones=[m1, m2, m3, m4],
         total_milestones=4,
         synthesis_timestamp="2026-09-24T12:00:00Z",
     )
@@ -172,7 +173,7 @@ def test_quiz_multiple_tiers_badge_rendering():
     for q in quiz["questions"]:
         assert "tier" in q
         assert isinstance(q["tier"], int)
-        assert q["tier"] in [0, 1, 2, 3]
+        assert q["tier"] in [1, 2, 3, 4]
 
     # Render via UI report_view and verify badges
     dummy_user = UserModel(id=1, github_id=12345, github_username="tester", email="tester@example.com")
@@ -184,11 +185,29 @@ def test_quiz_multiple_tiers_badge_rendering():
         "execution_time_seconds": 2.5,
         "run_id": "run_42",
     }
-    raw_md = "# Architectural Reverse-Engineering Report: `multitier-repo`\n## 1. Executive Architecture Overview\n## 2. Build Order & Confidence Scoring\n## 3. Step-by-Step Architectural Milestones\n"
+    raw_md = (
+        "# Architectural Reverse-Engineering Report: `multitier-repo`\n"
+        "## 1. Executive Architecture Overview\n"
+        "## 2. Build Order & Confidence Scoring\n"
+        "## 3. Step-by-Step Architectural Milestones\n"
+        "### Milestone 1: Database Models\nFoundational models.\n"
+        "### Milestone 2: Core Subsystem (Cyclic)\nCyclic core subsystem.\n"
+        "### Milestone 3: Service Layer\nBusiness service logic.\n"
+        "### Milestone 4: API Server\nTop level API server.\n"
+    )
     html = report_view(
         job=job_mock,
         raw_markdown=raw_md,
-        graph_data={"nodes": [], "edges": []},
+        graph_data={
+            "nodes": [],
+            "edges": [],
+            "milestones": [
+                {"tier": 1, "title": "Database Models"},
+                {"tier": 2, "title": "Core Subsystem (Cyclic)"},
+                {"tier": 3, "title": "Service Layer"},
+                {"tier": 4, "title": "API Server"},
+            ],
+        },
         quiz_data=quiz,
         current_user=dummy_user,
     )
@@ -196,10 +215,20 @@ def test_quiz_multiple_tiers_badge_rendering():
     # Ensure no placeholder em-dash or None appears in any tier invariant tag
     assert "Tier — Invariant" not in html
     assert "Tier None Invariant" not in html
-    assert "Tier 0 Invariant" in html
-    assert "Tier 1 Invariant" in html
-    assert "Tier 2 Invariant" in html
-    assert "Tier 3 Invariant" in html
+    assert "Milestone 0" not in html
+
+    from bs4 import BeautifulSoup
+    soup = BeautifulSoup(html, "html.parser")
+    panes = {
+        1: "Database Models",
+        2: "Core Subsystem (Cyclic)",
+        3: "Service Layer",
+        4: "API Server",
+    }
+    for tier, title in panes.items():
+        pane = soup.find(id=f"milestone-pane-{tier}")
+        assert pane is not None, f"milestone-pane-{tier} element not found in HTML"
+        assert title in pane.get_text(), f"Title {title!r} not found inside milestone-pane-{tier}"
 
 
 def test_unified_domain_colors_and_multi_domain_legend():
@@ -264,4 +293,65 @@ Calibration note.
     for dom in ["CORE", "BACKEND", "FRONTEND", "DATABASE", "CONFIG", "TESTS"]:
         assert f">{dom}</span>" in html
 
+
+def test_report_view_legacy_0_based_fixture_no_milestone_0_no_layer_0():
+    """Validates that a 0-based legacy fixture produces 1-based milestone labels and Layer columns, with no Milestone 0 or Layer 0."""
+    from app.ui.components import report_view
+    from app.models.db import UserModel
+
+    dummy_user = UserModel(id=1, github_id=123, github_username="tester", email="tester@example.com")
+    job_mock = {
+        "id": 101,
+        "repo_name": "legacy-repo",
+        "repo_url": "https://github.com/example/legacy-repo",
+        "created_at": "2026-10-01 10:00:00 UTC",
+        "execution_time_seconds": 2.5,
+    }
+    raw_md = """# Architectural Reverse-Engineering Report: `legacy-repo`
+## 1. Executive Architecture Overview
+Some overview text.
+## 2. Sequence Reasoning & Confidence Calibration
+Calibration details.
+## 3. Step-by-Step Architectural Milestones
+### Milestone 0: Core Foundation (Tier 0)
+**[HIGH CONFIDENCE]** -- *Foundation Layer*
+**Overview:** Foundation overview.
+**Included Files:**
+- `app/core.py`
+### Milestone 1: API Layer (Tier 1)
+**[HIGH CONFIDENCE]** -- *Routing and Controllers*
+**Overview:** API overview.
+**Included Files:**
+- `app/api.py`
+"""
+    graph_data = {
+        "nodes": [
+            {"id": "app/core.py", "path": "app/core.py", "tier": 0, "domain": "core"},
+            {"id": "app/api.py", "path": "app/api.py", "tier": 1, "domain": "api"},
+        ],
+        "edges": [{"source": "app/core.py", "target": "app/api.py"}],
+        "milestones": [
+            {"tier": 0, "title": "Milestone 0: Core Foundation", "display_id": "0", "included_files": ["app/core.py"]},
+            {"tier": 1, "title": "Milestone 1: API Layer", "display_id": "1", "included_files": ["app/api.py"]},
+        ],
+    }
+    html = report_view(
+        job=job_mock,
+        raw_markdown=raw_md,
+        graph_data=graph_data,
+        quiz_data=None,
+        current_user=dummy_user,
+    )
+
+    # Must NOT have 0-based labels
+    assert "Milestone 0" not in html
+    assert "MILESTONE 0" not in html
+    assert "Layer 0" not in html
+    assert "TIER 0" not in html
+
+    # Must have 1-based labels derived from list position
+    assert "Milestone 1" in html
+    assert "Milestone 2" in html
+    assert "Layer 1" in html
+    assert "Layer 2" in html
 

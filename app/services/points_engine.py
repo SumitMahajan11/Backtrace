@@ -69,7 +69,7 @@ class PointsEngine:
         Returns (total_files, total_loc).
         """
         g_data = job.graph_data if hasattr(job, "graph_data") and job.graph_data else {}
-        
+
         # 1. Check structured ArchitectureOverview dictionary in graph_data
         arch_ov = g_data.get("architecture_overview")
         if isinstance(arch_ov, dict):
@@ -105,11 +105,27 @@ class PointsEngine:
         job: AnalysisJobModel,
         attempt: MilestoneAttemptModel,
         is_first_solve: bool,
+        degraded_mode: bool = False,
     ) -> Tuple[int, float, str]:
         """
         Calculates the exact server-side point amount, multiplier, and reason.
         Enforces first-solve rules, complexity floors, and hint penalty decay.
         """
+        is_degraded = bool(degraded_mode)
+        if not is_degraded and hasattr(attempt, "grading_details_json") and attempt.grading_details_json:
+            try:
+                details = json.loads(attempt.grading_details_json)
+                if isinstance(details, dict) and details.get("degraded_mode"):
+                    is_degraded = True
+            except Exception:
+                pass
+
+        if is_degraded:
+            logger.info(
+                f"Milestone attempt tier={attempt.milestone_tier} graded in degraded mode for user={attempt.user_id}, job={job.id}. 0 points awarded."
+            )
+            return 0, 0.0, "degraded_mode"
+
         settings = get_settings()
 
         # 1. Enforce first solve only
@@ -154,12 +170,57 @@ class PointsEngine:
         job: AnalysisJobModel,
         milestone_tier: int,
         attempt: MilestoneAttemptModel,
+        degraded_mode: bool = False,
     ) -> PointsAwardResult:
         """
         Awards points upon milestone passing verification.
         Uses database transaction synchronization to prevent concurrent double-awarding.
         Appends immutable record to PointsLedgerModel.
+        If degraded_mode is True, awards 0 points and creates no ledger row.
         """
+        # Check SANDBOX_ENABLED setting (same setting the rest of the app uses)
+        from app.services.piston_health import piston_health_monitor
+        from app.core.config import get_settings
+
+        sandbox_enabled = piston_health_monitor.is_sandbox_enabled()
+        try:
+            cfg = get_settings()
+            if cfg.SANDBOX_ENABLED is False:
+                sandbox_enabled = False
+        except Exception:
+            pass
+
+        if not sandbox_enabled:
+            logger.info(
+                f"[Points Award Skipped] Sandbox execution disabled (SANDBOX_ENABLED=false) for user_id={user_id}, job_id={job.id}, tier={milestone_tier}. 0 points awarded, no ledger entry."
+            )
+            return PointsAwardResult(
+                points_awarded=0,
+                multiplier_applied=0.0,
+                reason="sandbox_disabled",
+                ledger_entry=None,
+            )
+
+        is_degraded = bool(degraded_mode)
+        if not is_degraded and hasattr(attempt, "grading_details_json") and attempt.grading_details_json:
+            try:
+                details = json.loads(attempt.grading_details_json)
+                if isinstance(details, dict) and details.get("degraded_mode"):
+                    is_degraded = True
+            except Exception:
+                pass
+
+        if is_degraded:
+            logger.info(
+                f"[Points Award Skipped] Degraded grading mode for user_id={user_id}, job_id={job.id}, tier={milestone_tier}. 0 points awarded, no ledger entry."
+            )
+            return PointsAwardResult(
+                points_awarded=0,
+                multiplier_applied=0.0,
+                reason="degraded_mode",
+                ledger_entry=None,
+            )
+
         settings = get_settings()
 
         with _points_mutex:
@@ -462,9 +523,10 @@ class PointsEngine:
                 UserModel.github_username,
                 UserModel.avatar_url,
                 func.coalesce(func.sum(PointsLedgerModel.points_awarded), 0).label("total_points"),
+                UserModel.show_on_leaderboard,
             )
             .outerjoin(PointsLedgerModel, (PointsLedgerModel.user_id == UserModel.id) & (PointsLedgerModel.points_awarded > 0))
-            .group_by(UserModel.id, UserModel.github_username, UserModel.avatar_url)
+            .group_by(UserModel.id, UserModel.github_username, UserModel.avatar_url, UserModel.show_on_leaderboard)
             .order_by(desc("total_points"), UserModel.id.asc())
         )
         all_ranks = list(session.execute(stmt).all())
@@ -482,13 +544,17 @@ class PointsEngine:
         paged_rows = all_ranks[offset : offset + limit]
         entries = []
         for idx, row in enumerate(paged_rows, start=offset + 1):
+            show_name = bool(row[4])
+            display_username = row[1] if show_name else "Anonymous"
+            display_avatar = row[2] if show_name else None
             entries.append({
                 "rank": idx,
                 "user_id": row[0],
-                "username": row[1],
-                "avatar_url": row[2],
+                "username": display_username,
+                "avatar_url": display_avatar,
                 "points": int(row[3]),
                 "is_current_user": (row[0] == current_user_id),
+                "show_on_leaderboard": show_name,
             })
 
         return {

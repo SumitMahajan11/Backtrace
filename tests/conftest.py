@@ -2,6 +2,14 @@ import os
 import subprocess
 import pytest
 import httpx
+
+os.environ.setdefault("ENVIRONMENT", "test")
+os.environ.setdefault("SANDBOX_ENABLED", "true")
+os.environ.setdefault("RETENTION_CLEANUP_ENABLED", "false")
+
+from app.core.config import get_settings
+get_settings.cache_clear()
+
 from app.services.piston_health import piston_health_monitor
 
 _discovered_piston_health = False
@@ -10,7 +18,10 @@ def pytest_configure(config):
     """Discover reachable Piston URL once for test session and isolate Sentry monitoring."""
     os.environ["SENTRY_DSN"] = ""
     os.environ["DEBUG"] = "false"
-    os.environ["ENVIRONMENT"] = "testing"
+    os.environ["ENVIRONMENT"] = "test"
+    os.environ["SANDBOX_ENABLED"] = "true"
+    os.environ["RETENTION_CLEANUP_ENABLED"] = "false"
+    get_settings.cache_clear()
     os.environ["DATABASE_URL"] = "sqlite:///:memory:"
     os.environ["REDIS_URL"] = "redis://127.0.0.1:6379/0"
     global _discovered_piston_health
@@ -62,3 +73,25 @@ def reset_piston_health_state():
     yield
     piston_health_monitor._is_healthy = _discovered_piston_health
     execution_rate_limiter.reset_all()
+
+
+@pytest.fixture
+def billing_on(monkeypatch):
+    """Enable Stripe billing and set mock credentials for billing test runs."""
+    monkeypatch.setenv("STRIPE_BILLING_ENABLED", "true")
+    monkeypatch.setenv("PRO_PRICE_DISPLAY", "$19/mo")
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_mock_secret_key_12345")
+    monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", "whsec_mock_webhook_secret_12345")
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
+
+
+@pytest.fixture
+def rewards_on(monkeypatch):
+    """Enable rewards subsystem for rewards test runs."""
+    monkeypatch.setenv("REWARDS_ENABLED", "true")
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
+
