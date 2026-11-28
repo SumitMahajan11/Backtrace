@@ -153,6 +153,7 @@ def test_dev_login_returns_404_under_default_settings(tmp_path):
     import sys
 
     code = (
+        "import app.main\n"
         "from unittest.mock import patch\n"
         "from fastapi.testclient import TestClient\n"
         "from app.core.config import get_settings\n"
