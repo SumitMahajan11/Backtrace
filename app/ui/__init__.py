@@ -8,7 +8,7 @@ from typing import Any, List
 
 def active_frontend() -> str:
     """Return the active frontend version ('1' or '2')."""
-    version = os.getenv("FRONTEND_VERSION", "1").strip()
+    version = os.getenv("FRONTEND_VERSION", "2").strip()
     return "2" if version == "2" else "1"
 
 
