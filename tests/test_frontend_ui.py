@@ -194,10 +194,13 @@ def test_dashboard_view_free_and_paid_tier_indicators(client, create_user):
 # 4. Repo Submission & Quota Gating
 # =========================================================================
 
-def test_repo_submission_creates_job_and_redirects_to_progress(client, create_user, test_db):
+def test_repo_submission_creates_job_and_redirects_to_progress(client, create_user, test_db, monkeypatch):
     """
     Acceptance Criteria: Submitting a valid repo creates an AnalysisJob and redirects to progress.
     """
+    monkeypatch.setattr("app.services.ingestion.check_repo_size_preflight", lambda *args, **kwargs: 42)
+    monkeypatch.setattr("app.services.cached_ingestion.get_remote_head_commit", lambda *args, **kwargs: "a" * 40)
+
     SessionLocal, _ = test_db
     user = create_user(github_id=2222, username="alice_builder")
     token = create_access_token(user_id=user.id, github_id=user.github_id, github_username=user.github_username)
