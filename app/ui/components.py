@@ -3221,7 +3221,7 @@ def _render_server_console_html(attempt: Optional[Any]) -> str:
 
     content = ""
     if stdout:
-        content += f'<div style="color: #e2e8f0; white-space: pre-wrap; word-break: break-all; margin-bottom: 0.5rem;">{html.escape(stdout)}</div>'
+        content += f'<div style="color: var(--text-code); white-space: pre-wrap; word-break: break-all; margin-bottom: 0.5rem;">{html.escape(stdout)}</div>'
     if stderr:
         content += f'<div style="color: var(--crimson); white-space: pre-wrap; word-break: break-all; margin-top: 0.25rem;">{html.escape(stderr)}</div>'
     if not stdout and not stderr:
@@ -3241,7 +3241,7 @@ def _render_server_console_html(attempt: Optional[Any]) -> str:
         </div>
         <span style="font-family: 'IBM Plex Mono', monospace; font-size: 0.65rem; color: var(--text-tertiary);">UNMETERED PLAYGROUND</span>
     </div>
-    <pre style="background: #0d0e12; padding: 0.75rem; border-radius: 3px; border: 1px solid var(--hairline-soft); font-family: 'IBM Plex Mono', monospace; font-size: 0.78rem; line-height: 1.45; overflow-x: auto; margin: 0;"><code>{content}</code></pre>
+    <pre style="background: var(--bg-code); padding: 0.75rem; border-radius: 3px; border: 1px solid var(--hairline-soft); font-family: 'IBM Plex Mono', monospace; font-size: 0.78rem; line-height: 1.45; overflow-x: auto; margin: 0;"><code>{content}</code></pre>
     """
 
 
@@ -4264,7 +4264,7 @@ def report_view(
                 source_tag_label = "READ-ONLY SOURCE" if r_file.get("has_real_source", True) else "source files expired"
                 read_file_panes_html += f"""
                 <div id="read-file-pane-{m_tier}-{f_idx}" class="read-file-pane" style="display: {pane_display};">
-                    <div style="display: flex; justify-content: space-between; align-items: center; background: #12141a; padding: 0.4rem 0.85rem; border: 1px solid var(--hairline); border-bottom: none; border-top-left-radius: 4px; border-top-right-radius: 4px; font-family: 'IBM Plex Mono', monospace; font-size: 0.7rem; color: var(--text-tertiary);">
+                    <div style="display: flex; justify-content: space-between; align-items: center; background: var(--bg-code-header); padding: 0.4rem 0.85rem; border: 1px solid var(--hairline); border-bottom: none; border-top-left-radius: 4px; border-top-right-radius: 4px; font-family: 'IBM Plex Mono', monospace; font-size: 0.7rem; color: var(--text-tertiary);">
                         <div style="display: flex; align-items: center; gap: 0.4rem;">
                             <span class="chip-dot teal"></span>
                             <span style="color: var(--text-secondary); font-weight: 500;">{f_path_safe}</span>
@@ -4272,7 +4272,7 @@ def report_view(
                         <span class="tag" style="font-size: 0.625rem;">{source_tag_label}</span>
                     </div>
                     {redaction_notice_html}
-                    <pre class="read-code-pre" style="background: #181a20; padding: 1rem 1.15rem; border-bottom-left-radius: 4px; border-bottom-right-radius: 4px; border: 1px solid var(--hairline); overflow-x: auto; margin: 0; max-height: 480px; font-family: 'IBM Plex Mono', monospace; font-size: 0.8rem; line-height: 1.5; color: #f8f8f2;"><code id="read-code-content-{m_tier}-{f_idx}">{escaped_f_content}</code></pre>
+                    <pre class="read-code-pre" style="background: var(--bg-code); padding: 1rem 1.15rem; border-bottom-left-radius: 4px; border-bottom-right-radius: 4px; border: 1px solid var(--hairline); overflow-x: auto; margin: 0; max-height: 480px; font-family: 'IBM Plex Mono', monospace; font-size: 0.8rem; line-height: 1.5; color: var(--text-code);"><code id="read-code-content-{m_tier}-{f_idx}">{escaped_f_content}</code></pre>
                 </div>
                 """
 
@@ -4687,7 +4687,7 @@ def report_view(
                             {starter_unavailable_notice_html}
 
                             <!-- CodeMirror Embedded Surface -->
-                            <div class="editor-surface-container" style="border: 1px solid var(--hairline); border-radius: 4px; overflow: hidden; background: #282a36;">
+                            <div class="editor-surface-container" style="border: 1px solid var(--hairline); border-radius: 4px; overflow: hidden; background: var(--bg-code);">
                                 <textarea id="code-editor-{m_tier}" name="code_editor_{m_tier}" style="display: none;">{escaped_code}</textarea>
                             </div>
 
@@ -4747,7 +4747,7 @@ def report_view(
                             </div>
 
                             <!-- Live Execution Console Output Panel (Run & Submit Results) -->
-                            <div id="console-output-panel-{m_tier}" class="console-output-panel" style="{console_initial_display} margin-top: 0.85rem; padding: 0.85rem 1rem; background: #0e1015; border: 1px solid var(--hairline-soft); border-radius: 4px;">
+                            <div id="console-output-panel-{m_tier}" class="console-output-panel" style="{console_initial_display} margin-top: 0.85rem; padding: 0.85rem 1rem; background: var(--bg-code); border: 1px solid var(--hairline-soft); border-radius: 4px;">
                                 {console_rendered_html}
                             </div>
 
@@ -4838,7 +4838,7 @@ def report_view(
                                     </div>
                                     <span class="tag" style="font-size: 0.65rem;">Code Structure Outline</span>
                                 </div>
-                                <pre style="background: #181a20; padding: 0.75rem 1rem; border-radius: 4px; overflow-x: auto; border: 1px solid var(--hairline); margin: 0;"><code id="reference-code-{m_tier}" class="mono" style="font-size: 0.78rem; color: var(--text-primary);">{ref_code_rendered}</code></pre>
+                                <pre style="background: var(--bg-code); padding: 0.75rem 1rem; border-radius: 4px; overflow-x: auto; border: 1px solid var(--hairline); margin: 0;"><code id="reference-code-{m_tier}" class="mono" style="font-size: 0.78rem; color: var(--text-primary);">{ref_code_rendered}</code></pre>
                             </div>
                         </div>
 
@@ -4882,7 +4882,7 @@ def report_view(
                             </div>
 
                             <!-- CodeMirror Embedded Surface for Fill Mode -->
-                            <div class="editor-surface-container" style="border: 1px solid var(--hairline); border-radius: 4px; overflow: hidden; background: #282a36;">
+                            <div class="editor-surface-container" style="border: 1px solid var(--hairline); border-radius: 4px; overflow: hidden; background: var(--bg-code);">
                                 <textarea id="code-editor-fill-{m_tier}" name="code_editor_fill_{m_tier}" style="display: none;">{escaped_scaffold_code}</textarea>
                             </div>
 
@@ -4908,7 +4908,7 @@ def report_view(
                                     <!-- Submit Verification Button -->
                                     <div style="display: flex; flex-direction: column; align-items: flex-start;">
                                         <div style="display: flex; align-items: center; gap: 0.5rem;">
-                                            <button type="button" id="btn-submit-fill-{m_tier}" onclick="submitMilestoneFillCode('{job_id}', {m_tier})" {btn_submit_fill_disabled} class="btn btn-sm btn-primary" style="font-family: 'IBM Plex Mono', monospace; letter-spacing: 0.02em; background: var(--teal); color: #0f172a; border-color: var(--teal-border);">
+                                            <button type="button" id="btn-submit-fill-{m_tier}" onclick="submitMilestoneFillCode('{job_id}', {m_tier})" {btn_submit_fill_disabled} class="btn btn-sm btn-primary" style="font-family: 'IBM Plex Mono', monospace; letter-spacing: 0.02em; background: var(--teal); color: var(--accent-contrast); border-color: var(--teal-border);">
                                                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                                                     <polyline points="20 6 9 17 4 12"></polyline>
                                                 </svg>
@@ -4937,7 +4937,7 @@ def report_view(
                             </div>
 
                             <!-- Live Execution Console Output Panel -->
-                            <div id="console-output-panel-fill-{m_tier}" class="console-output-panel" style="display: none; margin-top: 0.85rem; padding: 0.85rem 1rem; background: #0e1015; border: 1px solid var(--hairline-soft); border-radius: 4px;">
+                            <div id="console-output-panel-fill-{m_tier}" class="console-output-panel" style="display: none; margin-top: 0.85rem; padding: 0.85rem 1rem; background: var(--bg-code); border: 1px solid var(--hairline-soft); border-radius: 4px;">
                             </div>
 
                             <!-- Live Inline Structural Diff Result Panel -->
@@ -4959,7 +4959,7 @@ def report_view(
 
                             <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 0.85rem; flex-wrap: wrap; gap: 0.5rem;">
                                 <div style="display: flex; align-items: center; gap: 0.5rem;">
-                                    <button type="button" id="btn-review-{m_tier}" onclick="markMilestoneAsReviewed('{job_id}', {m_tier})" class="btn btn-sm" style="font-family: 'IBM Plex Mono', monospace; letter-spacing: 0.02em; display: inline-flex; align-items: center; gap: 0.4rem; background: var(--teal); color: #0f172a; font-weight: 600; border: 1px solid var(--teal-border); border-radius: 4px; padding: 0.35rem 0.85rem; cursor: pointer;">
+                                    <button type="button" id="btn-review-{m_tier}" onclick="markMilestoneAsReviewed('{job_id}', {m_tier})" class="btn btn-sm" style="font-family: 'IBM Plex Mono', monospace; letter-spacing: 0.02em; display: inline-flex; align-items: center; gap: 0.4rem; background: var(--teal); color: var(--accent-contrast); font-weight: 600; border: 1px solid var(--teal-border); border-radius: 4px; padding: 0.35rem 0.85rem; cursor: pointer;">
                                         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
                                             <polyline points="20 6 9 17 4 12"></polyline>
                                         </svg>
@@ -5367,8 +5367,8 @@ def report_view(
                     ta.style.display = 'block';
                     ta.style.width = '100%';
                     ta.style.minHeight = '180px';
-                    ta.style.background = '#1e1f29';
-                    ta.style.color = '#f8f8f2';
+                    ta.style.background = 'var(--bg-code)';
+                    ta.style.color = 'var(--text-code)';
                     ta.style.fontFamily = 'monospace';
                     ta.style.padding = '8px';
                 }}
@@ -5401,8 +5401,8 @@ def report_view(
                     ta.style.display = 'block';
                     ta.style.width = '100%';
                     ta.style.minHeight = '240px';
-                    ta.style.background = '#1e1f29';
-                    ta.style.color = '#f8f8f2';
+                    ta.style.background = 'var(--bg-code)';
+                    ta.style.color = 'var(--text-code)';
                     ta.style.fontFamily = 'monospace';
                     ta.style.padding = '8px';
                 }}
@@ -5611,7 +5611,7 @@ def report_view(
 
             let content = '';
             if (stdout) {{
-                content += '<div style="color: #e2e8f0; white-space: pre-wrap; word-break: break-all; margin-bottom: 0.5rem;">' + escapeHtml(stdout) + '</div>';
+                content += '<div style="color: var(--text-code); white-space: pre-wrap; word-break: break-all; margin-bottom: 0.5rem;">' + escapeHtml(stdout) + '</div>';
             }}
             if (stderr) {{
                 content += '<div style="color: var(--crimson); white-space: pre-wrap; word-break: break-all; margin-top: 0.25rem;">' + escapeHtml(stderr) + '</div>';
@@ -5629,7 +5629,7 @@ def report_view(
                 '</div>' +
                 '<span style="font-family: \\'IBM Plex Mono\\', monospace; font-size: 0.65rem; color: var(--text-tertiary);">UNMETERED PLAYGROUND</span>' +
             '</div>' +
-            '<pre style="background: #0d0e12; padding: 0.75rem; border-radius: 3px; border: 1px solid var(--hairline-soft); font-family: \\'IBM Plex Mono\\', monospace; font-size: 0.78rem; line-height: 1.45; overflow-x: auto; margin: 0;"><code>' + content + '</code></pre>';
+            '<pre style="background: var(--bg-code); padding: 0.75rem; border-radius: 3px; border: 1px solid var(--hairline-soft); font-family: \\'IBM Plex Mono\\', monospace; font-size: 0.78rem; line-height: 1.45; overflow-x: auto; margin: 0;"><code>' + content + '</code></pre>';
         }}
 
         async function runMilestoneCode(jobId, tier) {{
@@ -6783,10 +6783,10 @@ def report_view(
             font-size: 0.8125rem !important;
             height: 200px !important;
             border-radius: 4px;
-            background: #181920 !important;
+            background: var(--bg-code) !important;
         }
         .CodeMirror-gutters {
-            background: #121318 !important;
+            background: var(--bg-code-header) !important;
             border-right: 1px solid var(--hairline) !important;
         }
         .CodeMirror-linenumber {
@@ -7034,7 +7034,7 @@ def report_view(
         </div>
 
         <!-- Tabbed Report Navigation Bar -->
-        <div class="report-tabs-nav" role="tablist" aria-label="Architecture Report Sections">
+        <div class="report-tabs-nav report-tabs-bar" role="tablist" aria-label="Architecture Report Sections">
             <button type="button" class="report-tab-btn active" id="tab-btn-overview" onclick="switchReportTab('overview')" role="tab" aria-selected="true" aria-controls="tab-pane-overview">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right: 0.45rem;"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect></svg>
                 Overview
