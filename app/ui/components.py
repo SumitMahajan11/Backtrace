@@ -7488,11 +7488,11 @@ def rewards_view(
     for badge in badges:
         earned = badge.get("earned", False)
         earned_badge = """
-        <span class="tag tag-brass" style="background: rgba(135, 90, 20, 0.2); color: var(--brass); border-color: var(--brass); font-size: 0.6875rem; font-weight: 600;">✓ UNLOCKED</span>
+        <span class="tag tag-brass" style="background: var(--accent-soft); color: var(--accent); border-color: var(--accent-border); font-size: 0.6875rem; font-weight: 600;">✓ UNLOCKED</span>
         """ if earned else """
         <span class="tag tag-ghost" style="color: var(--text-tertiary); font-size: 0.6875rem;">LOCKED</span>
         """
-        card_border = "border-color: var(--brass); box-shadow: 0 0 12px rgba(135, 90, 20, 0.15);" if earned else "border-color: var(--hairline);"
+        card_border = "border-color: var(--accent-border); box-shadow: 0 0 12px var(--accent-soft);" if earned else "border-color: var(--hairline);"
         progress_val = badge.get("current_progress", 0)
         target_val = badge.get("target", 1)
         pct = badge.get("progress_pct", 0)
@@ -7528,7 +7528,7 @@ def rewards_view(
     leaderboard_rows = ""
     for entry in leaderboard_entries:
         is_me = entry.get("is_current_user", False)
-        row_bg = "background: rgba(135, 90, 20, 0.08); font-weight: 600;" if is_me else ""
+        row_bg = "background: var(--accent-soft); font-weight: 600;" if is_me else ""
         rank_badge = "🥇" if entry["rank"] == 1 else ("🥈" if entry["rank"] == 2 else ("🥉" if entry["rank"] == 3 else f"#{entry['rank']}"))
         leaderboard_rows += f"""
         <tr style="{row_bg} border-bottom: 1px solid var(--hairline-soft);">
@@ -7548,7 +7548,7 @@ def rewards_view(
     for e in ledger_entries[:20]:
         reason_label = sanitize_text(e.reason.replace("_", " ").title())
         pts = e.points_awarded
-        pts_color = "#10b981" if pts > 0 else ("#ef4444" if pts < 0 else "var(--text-tertiary)")
+        pts_color = "var(--success)" if pts > 0 else ("var(--danger)" if pts < 0 else "var(--text-tertiary)")
         pts_prefix = "+" if pts > 0 else ""
         created_str = e.created_at.strftime("%Y-%m-%d %H:%M:%S UTC") if hasattr(e.created_at, "strftime") else str(e.created_at)[:19]
 
@@ -7586,7 +7586,7 @@ def rewards_view(
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1rem; margin-bottom: 2.5rem;">
             <div class="card" style="padding: 1.25rem; border-color: var(--brass); background: var(--panel);">
                 <div style="font-family: 'IBM Plex Mono', monospace; font-size: 0.75rem; color: var(--text-tertiary); text-transform: uppercase; margin-bottom: 0.35rem;">Active Point Balance</div>
-                <div style="font-family: 'Newsreader', Georgia, serif; font-size: 2.5rem; font-weight: 600; color: #f59e0b; line-height: 1.1; margin-bottom: 0.35rem;">
+                <div style="font-family: 'Newsreader', Georgia, serif; font-size: 2.5rem; font-weight: 600; color: var(--warning); line-height: 1.1; margin-bottom: 0.35rem;">
                     {points_balance} <span style="font-size: 1.125rem; font-family: 'IBM Plex Mono', monospace; font-weight: 500;">PTS</span>
                 </div>
                 <div style="font-size: 0.75rem; color: var(--text-tertiary);">
@@ -7626,13 +7626,13 @@ def rewards_view(
         </div>
 
         <!-- Bento Grid: Perks & Leaderboard -->
-        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; margin-bottom: 2.5rem;">
+        <div class="rewards-perk-grid" style="display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; margin-bottom: 2.5rem;">
             <!-- Perk Redemption Card -->
             <div class="card" style="padding: 1.5rem; background: var(--panel); display: flex; flex-direction: column; justify-content: space-between;">
                 <div>
                     <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 1rem;">
                         <span class="tag tag-brass" style="font-size: 0.6875rem;">SOFTWARE PERK</span>
-                        <span style="font-family: 'IBM Plex Mono', monospace; font-size: 0.875rem; font-weight: 600; color: #f59e0b;">100 PTS</span>
+                        <span style="font-family: 'IBM Plex Mono', monospace; font-size: 0.875rem; font-weight: 600; color: var(--warning);">100 PTS</span>
                     </div>
                     <div style="display: flex; align-items: center; gap: 0.75rem; margin-bottom: 0.75rem;">
                         <span style="font-size: 2rem;">🚀</span>
@@ -7684,14 +7684,14 @@ def rewards_view(
 
         <!-- Audit Ledger Section -->
         <div class="card" style="padding: 1.5rem; background: var(--panel);">
-            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 1rem;">
+            <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1rem;">
                 <div>
                     <h3 style="font-size: 1.25rem; margin-bottom: 0.2rem;">Points Audit Ledger</h3>
                     <p style="font-size: 0.8125rem; color: var(--text-secondary); margin: 0;">Immutable, append-only transaction history</p>
                 </div>
-                <span class="tag tag-ghost" style="font-family: 'IBM Plex Mono', monospace; font-size: 0.6875rem;">Audit Trail Active</span>
+                <span class="tag tag-ghost" style="font-family: var(--font-mono); font-size: var(--text-xs); white-space: nowrap;">Audit Trail Active</span>
             </div>
-            <div style="overflow-x: auto;">
+            <div class="table-responsive" style="overflow-x: auto;">
                 <table style="width: 100%; border-collapse: collapse;">
                     <thead>
                         <tr style="border-bottom: 1px solid var(--hairline); font-family: 'IBM Plex Mono', monospace; font-size: 0.6875rem; color: var(--text-tertiary); text-transform: uppercase;">
