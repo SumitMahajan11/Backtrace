@@ -409,6 +409,16 @@ def page_shell(
         pre,
         textarea {{
             scrollbar-width: thin;
+            scrollbar-color: #525e75 #13171f;
+        }}
+        :root[data-theme="light"] .read-code-pre,
+        :root[data-theme="light"] .CodeMirror,
+        :root[data-theme="light"] .CodeMirror-scroll,
+        :root[data-theme="light"] .CodeMirror-vscrollbar,
+        :root[data-theme="light"] .CodeMirror-hscrollbar,
+        :root[data-theme="light"] pre.read-code-pre,
+        :root[data-theme="light"] pre,
+        :root[data-theme="light"] textarea {{
             scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
         }}
         .read-code-pre::-webkit-scrollbar,
@@ -435,9 +445,18 @@ def page_shell(
         .CodeMirror-hscrollbar::-webkit-scrollbar-thumb,
         pre::-webkit-scrollbar-thumb,
         textarea::-webkit-scrollbar-thumb {{
+            background: #525e75;
+            border: 1px solid #2d3748;
+            border-radius: 4px;
+        }}
+        :root[data-theme="light"] .read-code-pre::-webkit-scrollbar-thumb,
+        :root[data-theme="light"] .CodeMirror-scroll::-webkit-scrollbar-thumb,
+        :root[data-theme="light"] .CodeMirror-vscrollbar::-webkit-scrollbar-thumb,
+        :root[data-theme="light"] .CodeMirror-hscrollbar::-webkit-scrollbar-thumb,
+        :root[data-theme="light"] pre::-webkit-scrollbar-thumb,
+        :root[data-theme="light"] textarea::-webkit-scrollbar-thumb {{
             background: var(--scrollbar-thumb);
             border: 1px solid var(--border-subtle);
-            border-radius: 4px;
         }}
         .read-code-pre::-webkit-scrollbar-thumb:hover,
         .CodeMirror-scroll::-webkit-scrollbar-thumb:hover,
@@ -1201,14 +1220,14 @@ def page_shell(
                 grid-template-columns: 1fr !important;
             }}
 
-            .report-tabs-bar {{
+            .report-tabs-nav {{
                 overflow-x: auto !important;
                 flex-wrap: nowrap !important;
                 -webkit-overflow-scrolling: touch;
                 padding-bottom: 4px;
             }}
 
-            .report-tabs-bar .report-tab-btn {{
+            .report-tabs-nav .report-tab-btn {{
                 flex-shrink: 0;
                 white-space: nowrap;
             }}
@@ -7034,7 +7053,7 @@ def report_view(
         </div>
 
         <!-- Tabbed Report Navigation Bar -->
-        <div class="report-tabs-nav report-tabs-bar" role="tablist" aria-label="Architecture Report Sections">
+        <div class="report-tabs-nav" role="tablist" aria-label="Architecture Report Sections">
             <button type="button" class="report-tab-btn active" id="tab-btn-overview" onclick="switchReportTab('overview')" role="tab" aria-selected="true" aria-controls="tab-pane-overview">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right: 0.45rem;"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect></svg>
                 Overview
