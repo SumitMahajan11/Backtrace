@@ -144,9 +144,9 @@ def nav_shell(
 
     return f"""
     <header class="nav-shell">
-        <div style="display: flex; align-items: center; gap: 1.25rem;">
+        <div class="nav-shell-left">
             <a href="/dashboard" class="brand" id="nav-brand-link">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <circle cx="12" cy="12" r="10"></circle>
                     <polyline points="12 6 12 12 16 14"></polyline>
                 </svg>
@@ -155,23 +155,21 @@ def nav_shell(
             {tier_tag}
         </div>
 
-        <div style="display: flex; align-items: center; gap: 1.25rem;">
-            <nav class="nav-links">
-                <a href="/dashboard" class="nav-link {dashboard_active}" id="nav-link-dashboard" data-path="dashboard" {'aria-current="page"' if dashboard_active else ''}>Dashboard</a>
-                <a href="/rewards" class="nav-link {rewards_active}" id="nav-link-rewards" data-path="rewards" {'aria-current="page"' if rewards_active else ''}>Rewards & Badges</a>
-                <a href="/settings" class="nav-link {settings_active}" id="nav-link-settings" data-path="settings" {'aria-current="page"' if settings_active else ''}>Settings</a>
-            </nav>
+        <nav class="nav-links" aria-label="Main navigation">
+            <a href="/dashboard" class="nav-link {dashboard_active}" id="nav-link-dashboard" data-path="dashboard" {'aria-current="page"' if dashboard_active else ''}>Dashboard</a>
+            <a href="/rewards" class="nav-link {rewards_active}" id="nav-link-rewards" data-path="rewards" {'aria-current="page"' if rewards_active else ''}>Rewards</a>
+            <a href="/settings" class="nav-link {settings_active}" id="nav-link-settings" data-path="settings" {'aria-current="page"' if settings_active else ''}>Settings</a>
+        </nav>
 
-            <div class="nav-right" style="display: flex; align-items: center; gap: 0.75rem;">
-                <button id="theme-toggle" class="theme-toggle-btn" onclick="toggleTheme()" type="button" aria-label="Toggle dark/light mode" title="Toggle Light/Dark Theme">
-                    <span id="theme-toggle-icon">◐</span>
-                    <span id="theme-toggle-label">Theme</span>
-                </button>
-                <div class="user-pill" style="display: flex; align-items: center; gap: 0.65rem; background: var(--panel-raised); border: 1px solid var(--hairline); padding: 0.25rem 0.65rem; border-radius: 4px;">
-                    {avatar_html}
-                    <span class="username" style="font-family: 'IBM Plex Mono', monospace; font-size: 0.8125rem; font-weight: 500; color: var(--text-primary);">@{safe_username}</span>
-                    <a href="/auth/logout" class="btn btn-sm btn-ghost" id="nav-logout-btn" style="padding: 0.2rem 0.5rem; font-size: 0.75rem; text-transform: uppercase; color: var(--text-tertiary);" title="Sign out of Backtrace">Log out</a>
-                </div>
+        <div class="nav-right">
+            <button id="theme-toggle" class="theme-toggle-btn" onclick="toggleTheme()" type="button" aria-label="Toggle dark/light mode" title="Toggle Light/Dark Theme">
+                <span id="theme-toggle-icon">◐</span>
+                <span id="theme-toggle-label">Theme</span>
+            </button>
+            <div class="user-pill">
+                {avatar_html}
+                <span class="username">@{safe_username}</span>
+                <a href="/auth/logout" class="btn btn-sm btn-ghost nav-logout-link" id="nav-logout-btn" title="Sign out of Backtrace">Log out</a>
             </div>
         </div>
     </header>
@@ -223,69 +221,172 @@ def page_shell(
     </script>
     <style>
         /* ==========================================================================
-           Backtrace Archival Dossier — Design System Tokens
+           Backtrace Design System Tokens (Unified + Legacy Alias Bridge)
            ========================================================================== */
+        :root {{
+            --font-serif: 'Newsreader', Georgia, serif;
+            --font-sans: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+            --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+
+            --text-xs: 0.6875rem;
+            --text-sm: 0.75rem;
+            --text-md: 0.8125rem;
+            --text-base: 0.875rem;
+            --text-lg: 1rem;
+            --text-xl: 1.25rem;
+            --text-2xl: 1.5rem;
+            --text-3xl: 2rem;
+
+            --space-1: 0.25rem;
+            --space-2: 0.5rem;
+            --space-3: 0.75rem;
+            --space-4: 1rem;
+            --space-5: 1.25rem;
+            --space-6: 1.5rem;
+            --space-8: 2rem;
+
+            --radius-xs: 2px;
+            --radius-sm: 4px;
+            --radius-md: 6px;
+            --radius-full: 9999px;
+
+            --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+            --duration-fast: 120ms;
+            --duration-base: 180ms;
+            --duration-slow: 300ms;
+        }}
+
         :root, :root[data-theme="dark"] {{
-            --ink: #0d0f12;
-            --panel: #13171f;
-            --panel-raised: #1a202c;
-            --panel-overlay: #232a38;
-            
-            --hairline: #262f3e;
-            --hairline-soft: #1c2330;
-            
+            --bg-canvas: #0d0f12;
+            --bg-surface: #13171f;
+            --bg-raised: #1a202c;
+            --bg-overlay: #232a38;
+            --bg-code: #0f131a;
+            --bg-code-header: #161b24;
+
+            --border-default: #262f3e;
+            --border-subtle: #1c2330;
+            --border-strong: #3b475c;
+
             --text-primary: #f0f4f8;
             --text-secondary: #94a3b8;
             --text-tertiary: #8295ab;
-            
-            --brass: #6ee7b7;
-            --brass-hover: #86efac;
-            --brass-soft: rgba(110, 231, 183, 0.12);
-            --brass-border: rgba(110, 231, 183, 0.35);
+            --text-code: #e2e8f0;
 
-            --teal: #2dd4bf;
+            --accent: #6ee7b7;
+            --accent-hover: #86efac;
+            --accent-contrast: #0d0f12;
+            --accent-soft: rgba(110, 231, 183, 0.12);
+            --accent-border: rgba(110, 231, 183, 0.35);
+
+            --info: #2dd4bf;
+            --info-soft: rgba(45, 212, 191, 0.12);
+            --info-border: rgba(45, 212, 191, 0.35);
+
+            --success: #34d399;
+            --success-soft: rgba(52, 211, 153, 0.12);
+            --success-border: rgba(52, 211, 153, 0.35);
+
+            --warning: #f59e0b;
+            --warning-soft: rgba(245, 158, 11, 0.12);
+            --warning-border: rgba(245, 158, 11, 0.35);
+
+            --danger: #f43f5e;
+            --danger-soft: rgba(244, 63, 94, 0.12);
+            --danger-border: rgba(244, 63, 94, 0.35);
+
+            --scrollbar-thumb: #475569;
+            --scrollbar-track: #0f131a;
+            --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.25);
+            --shadow-md: 0 4px 16px rgba(0, 0, 0, 0.28);
+
+            /* Legacy alias bridge */
+            --ink: var(--bg-canvas);
+            --panel: var(--bg-surface);
+            --panel-raised: var(--bg-raised);
+            --panel-overlay: var(--bg-overlay);
+            --hairline: var(--border-default);
+            --hairline-soft: var(--border-subtle);
+            --brass: var(--accent);
+            --brass-hover: var(--accent-hover);
+            --brass-soft: var(--accent-soft);
+            --brass-border: var(--accent-border);
+            --teal: var(--info);
             --teal-dim: #115e59;
-            --teal-soft: rgba(45, 212, 191, 0.12);
-            --teal-border: rgba(45, 212, 191, 0.35);
+            --teal-soft: var(--info-soft);
+            --teal-border: var(--info-border);
+            --amber: var(--warning);
+            --amber-soft: var(--warning-soft);
+            --crimson: var(--danger);
+            --crimson-soft: var(--danger-soft);
 
-            --amber: #f59e0b;
-            --amber-soft: rgba(245, 158, 11, 0.12);
-
-            --crimson: #f43f5e;
-            --crimson-soft: rgba(244, 63, 94, 0.12);
-            
             --focus-ring: rgba(110, 231, 183, 0.45);
             color-scheme: dark;
         }}
 
         :root[data-theme="light"] {{
-            --ink: #f7f9fc;
-            --panel: #ffffff;
-            --panel-raised: #eef2f7;
-            --panel-overlay: #e2e8f0;
-            
-            --hairline: #cbd5e1;
-            --hairline-soft: #e2e8f0;
-            
+            --bg-canvas: #f7f9fc;
+            --bg-surface: #ffffff;
+            --bg-raised: #eef2f7;
+            --bg-overlay: #e2e8f0;
+            --bg-code: #f1f5f9;
+            --bg-code-header: #e2e8f0;
+
+            --border-default: #cbd5e1;
+            --border-subtle: #e2e8f0;
+            --border-strong: #94a3b8;
+
             --text-primary: #0f172a;
             --text-secondary: #475569;
             --text-tertiary: #52637a;
-            
-            --brass: #1b6d4b;
-            --brass-hover: #14532d;
-            --brass-soft: rgba(27, 109, 75, 0.10);
-            --brass-border: rgba(27, 109, 75, 0.28);
+            --text-code: #1e293b;
 
-            --teal: #0d9488;
+            --accent: #1b6d4b;
+            --accent-hover: #14532d;
+            --accent-contrast: #ffffff;
+            --accent-soft: rgba(27, 109, 75, 0.10);
+            --accent-border: rgba(27, 109, 75, 0.28);
+
+            --info: #0d9488;
+            --info-soft: rgba(13, 148, 136, 0.10);
+            --info-border: rgba(13, 148, 136, 0.30);
+
+            --success: #047857;
+            --success-soft: rgba(4, 120, 87, 0.10);
+            --success-border: rgba(4, 120, 87, 0.28);
+
+            --warning: #b45309;
+            --warning-soft: rgba(180, 83, 9, 0.10);
+            --warning-border: rgba(180, 83, 9, 0.28);
+
+            --danger: #e11d48;
+            --danger-soft: rgba(225, 29, 72, 0.10);
+            --danger-border: rgba(225, 29, 72, 0.30);
+
+            --scrollbar-thumb: #94a3b8;
+            --scrollbar-track: #f1f5f9;
+            --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06);
+            --shadow-md: 0 4px 12px rgba(15, 23, 42, 0.08);
+
+            /* Legacy alias bridge */
+            --ink: var(--bg-canvas);
+            --panel: var(--bg-surface);
+            --panel-raised: var(--bg-raised);
+            --panel-overlay: var(--bg-overlay);
+            --hairline: var(--border-default);
+            --hairline-soft: var(--border-subtle);
+            --brass: var(--accent);
+            --brass-hover: var(--accent-hover);
+            --brass-soft: var(--accent-soft);
+            --brass-border: var(--accent-border);
+            --teal: var(--info);
             --teal-dim: #134e4a;
-            --teal-soft: rgba(13, 148, 136, 0.1);
-            --teal-border: rgba(13, 148, 136, 0.3);
-
-            --amber: #d97706;
-            --amber-soft: rgba(217, 119, 6, 0.12);
-
-            --crimson: #e11d48;
-            --crimson-soft: rgba(225, 29, 72, 0.12);
+            --teal-soft: var(--info-soft);
+            --teal-border: var(--info-border);
+            --amber: var(--warning);
+            --amber-soft: var(--warning-soft);
+            --crimson: var(--danger);
+            --crimson-soft: var(--danger-soft);
 
             --focus-ring: rgba(27, 109, 75, 0.35);
             color-scheme: light;
@@ -298,7 +399,7 @@ def page_shell(
             padding: 0;
         }}
 
-        /* High-Contrast Scrollbar for Code Viewers & Editors */
+        /* Themed Scrollbar for Code Viewers & Editors */
         .read-code-pre,
         .CodeMirror,
         .CodeMirror-scroll,
@@ -306,47 +407,47 @@ def page_shell(
         .CodeMirror-hscrollbar,
         pre.read-code-pre,
         pre,
-        textarea {{{{
+        textarea {{
             scrollbar-width: thin;
-            scrollbar-color: #525e75 #13171f;
-        }}}}
+            scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+        }}
         .read-code-pre::-webkit-scrollbar,
         .CodeMirror-scroll::-webkit-scrollbar,
         .CodeMirror-vscrollbar::-webkit-scrollbar,
         .CodeMirror-hscrollbar::-webkit-scrollbar,
         pre::-webkit-scrollbar,
-        textarea::-webkit-scrollbar {{{{
+        textarea::-webkit-scrollbar {{
             width: 9px;
             height: 9px;
-        }}}}
+        }}
         .read-code-pre::-webkit-scrollbar-track,
         .CodeMirror-scroll::-webkit-scrollbar-track,
         .CodeMirror-vscrollbar::-webkit-scrollbar-track,
         .CodeMirror-hscrollbar::-webkit-scrollbar-track,
         pre::-webkit-scrollbar-track,
-        textarea::-webkit-scrollbar-track {{{{
-            background: #111317;
+        textarea::-webkit-scrollbar-track {{
+            background: var(--scrollbar-track);
             border-radius: 4px;
-        }}}}
+        }}
         .read-code-pre::-webkit-scrollbar-thumb,
         .CodeMirror-scroll::-webkit-scrollbar-thumb,
         .CodeMirror-vscrollbar::-webkit-scrollbar-thumb,
         .CodeMirror-hscrollbar::-webkit-scrollbar-thumb,
         pre::-webkit-scrollbar-thumb,
-        textarea::-webkit-scrollbar-thumb {{{{
-            background: #525e75;
-            border: 1px solid #2d3748;
+        textarea::-webkit-scrollbar-thumb {{
+            background: var(--scrollbar-thumb);
+            border: 1px solid var(--border-subtle);
             border-radius: 4px;
-        }}}}
+        }}
         .read-code-pre::-webkit-scrollbar-thumb:hover,
         .CodeMirror-scroll::-webkit-scrollbar-thumb:hover,
         .CodeMirror-vscrollbar::-webkit-scrollbar-thumb:hover,
         .CodeMirror-hscrollbar::-webkit-scrollbar-thumb:hover,
         pre::-webkit-scrollbar-thumb:hover,
-        textarea::-webkit-scrollbar-thumb:hover {{{{
-            background: var(--brass);
-            border-color: var(--brass-border);
-        }}}}
+        textarea::-webkit-scrollbar-thumb:hover {{
+            background: var(--accent);
+            border-color: var(--accent-border);
+        }}
 
         body {{
             background-color: var(--ink);
@@ -586,24 +687,43 @@ def page_shell(
         }}
 
         .btn-primary {{
-            background: var(--brass);
-            color: #0d0f12 !important;
-            border-color: var(--brass);
+            background: var(--accent);
+            color: var(--accent-contrast) !important;
+            border-color: var(--accent);
         }}
 
         .btn-primary:hover {{
-            background: var(--brass-hover);
-            border-color: var(--brass-hover);
-            color: #0d0f12 !important;
+            background: var(--accent-hover);
+            border-color: var(--accent-hover);
+            color: var(--accent-contrast) !important;
         }}
 
-        :root[data-theme="light"] .btn-primary {{
-            color: #ffffff !important;
+        .btn:active:not(:disabled) {{
+            transform: scale(0.98);
         }}
 
-        :root[data-theme="light"] .btn-primary:hover {{
-            color: #ffffff !important;
+        .btn:disabled,
+        .btn[aria-disabled="true"] {{
+            opacity: 0.5;
+            cursor: not-allowed;
         }}
+
+        .nav-shell-left {{
+            display: flex;
+            align-items: center;
+            gap: 0.85rem;
+        }}
+
+        .nav-logout-link {{
+            padding: 0.2rem 0.45rem;
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            color: var(--text-tertiary);
+            white-space: nowrap;
+        }}
+
+        .desktop-table {{ display: block; }}
+        .mobile-cards {{ display: none; }}
 
         .btn-secondary {{
             background: var(--panel-raised);
@@ -1008,17 +1128,81 @@ def page_shell(
             }}
 
             .nav-shell {{
-                padding: 0.75rem 1rem;
-                flex-direction: column;
-                align-items: stretch;
-                gap: 0.75rem;
+                padding: 0.5rem 0.75rem;
+                flex-direction: row;
+                flex-wrap: wrap;
+                align-items: center;
+                gap: 0.45rem 0.5rem;
             }}
 
-            .nav-shell > div {{
-                justify-content: space-between;
-                width: 100%;
-                flex-wrap: wrap;
+            .nav-shell-left {{
                 gap: 0.5rem;
+            }}
+
+            .brand-title {{
+                font-size: 1.125rem;
+            }}
+
+            .nav-links {{
+                order: 3;
+                width: 100%;
+                justify-content: space-between;
+                gap: 0.25rem;
+                border-top: 1px solid var(--border-subtle);
+                padding-top: 0.4rem;
+            }}
+
+            .nav-link {{
+                flex: 1;
+                text-align: center;
+                padding: 0.25rem 0.35rem;
+                font-size: 0.6875rem;
+                white-space: nowrap;
+            }}
+
+            .nav-right {{
+                gap: 0.35rem;
+            }}
+
+            .nav-right .theme-toggle-btn {{
+                padding: 0.25rem 0.45rem;
+                font-size: 0.75rem;
+            }}
+
+            .nav-right #theme-toggle-label {{
+                display: none;
+            }}
+
+            .nav-right .user-pill {{
+                padding: 0.2rem 0.45rem;
+                gap: 0.35rem;
+            }}
+
+            .nav-right .username {{
+                display: none;
+            }}
+
+            .desktop-table {{ display: none; }}
+            .mobile-cards {{ display: flex; flex-direction: column; gap: 0.75rem; }}
+
+            .rewards-perk-grid {{
+                grid-template-columns: 1fr !important;
+            }}
+
+            .pro-features-grid {{
+                grid-template-columns: 1fr !important;
+            }}
+
+            .report-tabs-bar {{
+                overflow-x: auto !important;
+                flex-wrap: nowrap !important;
+                -webkit-overflow-scrolling: touch;
+                padding-bottom: 4px;
+            }}
+
+            .report-tabs-bar .report-tab-btn {{
+                flex-shrink: 0;
+                white-space: nowrap;
             }}
 
             .container {{
