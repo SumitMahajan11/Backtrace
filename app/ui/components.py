@@ -2638,8 +2638,8 @@ def progress_view(
     </div>
 
     <!-- Prominent Failure Alert Banner -->
-    <div id="pipeline-failure-banner" style="display: {failure_banner_display}; align-items: flex-start; gap: 1rem; padding: 1.25rem 1.5rem; background: rgba(239, 68, 68, 0.07); border: 1px solid var(--crimson); border-left: 4px solid var(--crimson); border-radius: 4px; margin-bottom: 2rem;">
-        <div style="flex-shrink: 0; width: 36px; height: 36px; border-radius: 50%; background: rgba(239, 68, 68, 0.15); display: flex; align-items: center; justify-content: center; color: var(--crimson);">
+    <div id="pipeline-failure-banner" role="alert" aria-live="assertive" style="display: {failure_banner_display}; align-items: flex-start; gap: 1rem; padding: 1.25rem 1.5rem; background: var(--danger-soft); border: 1px solid var(--danger-border); border-left: 4px solid var(--danger); border-radius: var(--radius-sm); margin-bottom: 2rem;">
+        <div style="flex-shrink: 0; width: 36px; height: 36px; border-radius: 50%; background: var(--danger-soft); border: 1px solid var(--danger-border); display: flex; align-items: center; justify-content: center; color: var(--danger);">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
         </div>
         <div style="flex: 1;">
@@ -2703,19 +2703,19 @@ def progress_view(
         </div>
 
         <!-- Continuous Eased Meter & Current State Summary -->
-        <div style="background: var(--panel-raised); padding: 1.25rem; border-radius: 4px; border: 1px solid var(--hairline);">
+        <div role="status" aria-live="polite" style="background: var(--bg-raised); padding: var(--space-5); border-radius: var(--radius-sm); border: 1px solid var(--border-default);">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.65rem; flex-wrap: wrap; gap: 0.5rem;">
-                <span id="current-stage-title" style="font-weight: 500; font-size: 0.9375rem; color: var(--text-primary); font-family: 'Newsreader', Georgia, serif;">
+                <span id="current-stage-title" style="font-weight: 500; font-size: 0.9375rem; color: var(--text-primary); font-family: var(--font-serif);">
                     {initial_desc_text}
                 </span>
-                <span style="font-family: 'IBM Plex Mono', monospace; font-size: 0.75rem; color: var(--brass); font-weight: 600;">
+                <span style="font-family: var(--font-mono); font-size: var(--text-sm); color: var(--accent); font-weight: 600;">
                     <span id="completed-stage-count">0</span> OF 11 STAGES RESOLVED (<span id="percentage-label">5%</span>)
                 </span>
             </div>
-            <div class="meter" style="height: 6px; margin-bottom: 0.65rem; background: var(--panel-overlay); border-radius: 3px; overflow: hidden;">
-                <div class="meter-fill high" id="progress-fill" style="width: 5%; height: 100%; background: linear-gradient(90deg, var(--brass), var(--teal)); border-radius: 3px; transition: width 0.6s cubic-bezier(0.4, 0, 0.2, 1);"></div>
+            <div class="meter" style="height: 6px; margin-bottom: 0.65rem; background: var(--bg-overlay); border-radius: var(--radius-xs); overflow: hidden;">
+                <div class="meter-fill high" id="progress-fill" style="width: 5%; height: 100%; background: linear-gradient(90deg, var(--accent), var(--info)); border-radius: var(--radius-xs); transition: width var(--duration-slow) var(--ease-standard);"></div>
             </div>
-            <div style="display: flex; justify-content: space-between; font-family: 'IBM Plex Mono', monospace; font-size: 0.6875rem; color: var(--text-tertiary);">
+            <div style="display: flex; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap; font-family: var(--font-mono); font-size: var(--text-xs); color: var(--text-tertiary);">
                 <span>S00: AUTH GATE</span>
                 <span>S03: PARSE</span>
                 <span>S06: ARCH DOMAINS</span>
