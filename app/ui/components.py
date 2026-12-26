@@ -4268,6 +4268,11 @@ def report_view(
 
             reviewed_btn_text = "Reviewed &amp; Verified ✓" if attempt_status == "structurally_verified" else "Mark as Reviewed"
             read_intro_label = "Architecture Implementation" if is_showcase else "Read through this milestone's actual implementation"
+            composition_html = (
+                f'<div style="font-size: 0.75rem; color: var(--text-tertiary); font-family: \'IBM Plex Mono\', monospace; margin-bottom: 0.5rem;"><span style="color: var(--text-secondary); font-weight: 600;">Composition:</span> {m_comp}</div>'
+                if m_comp
+                else ""
+            )
 
             if is_showcase:
                 items_html += f"""
@@ -4297,7 +4302,7 @@ def report_view(
                         {m_summary}
                     </p>
 
-                    {f'<div style="font-size: 0.75rem; color: var(--text-tertiary); font-family: \'IBM Plex Mono\', monospace; margin-bottom: 0.5rem;"><span style="color: var(--text-secondary); font-weight: 600;">Composition:</span> {m_comp}</div>' if m_comp else ''}
+                    {composition_html}
 
                     <!-- Included Files Tray -->
                     <div style="margin-top: 0.65rem;">
@@ -4360,7 +4365,7 @@ def report_view(
                         {m_summary}
                     </p>
 
-                    {f'<div style="font-size: 0.75rem; color: var(--text-tertiary); font-family: \'IBM Plex Mono\', monospace; margin-bottom: 0.5rem;"><span style="color: var(--text-secondary); font-weight: 600;">Composition:</span> {m_comp}</div>' if m_comp else ''}
+                    {composition_html}
 
                     <!-- Included Files Tray -->
                     <div style="margin-top: 0.65rem;">
