@@ -7215,7 +7215,7 @@ def settings_view(
                     <span class="badge" style="background: var(--brass-soft); color: var(--brass); border-color: var(--brass-border);">RECOMMENDED</span>
                 </div>
 
-                <div style="display: flex; flex-col; gap: 0.6rem; margin-bottom: 1.5rem; font-size: 0.85rem; color: var(--text-secondary); line-height: 1.4;">
+                <div style="display: flex; flex-direction: column; gap: 0.6rem; margin-bottom: 1.5rem; font-size: 0.85rem; color: var(--text-secondary); line-height: 1.4;">
                     <div style="display: flex; align-items: center; gap: 0.5rem;">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--teal)" stroke-width="2"><polyline points="20 6 9 17 4 12"></polyline></svg>
                         <span><strong>Unlimited</strong> repository architecture reconstructions</span>
@@ -7315,9 +7315,9 @@ def settings_view(
                             <span style="font-family: 'IBM Plex Mono', monospace; font-size: 0.75rem; font-weight: 600; color: var(--brass); text-transform: uppercase;">Dark Architecture Report</span>
                             <span id="theme-check-dark" style="color: var(--brass); font-weight: bold; font-size: 0.875rem;">✓</span>
                         </div>
-                        <div style="height: 24px; background: #0c0e11; border-radius: 2px; border: 1px solid #282a2d; margin-bottom: 0.5rem; display: flex; align-items: center; padding: 0 0.5rem; gap: 0.35rem;">
+                        <div style="height: 24px; background: #0d0f12; border-radius: 2px; border: 1px solid #262f3e; margin-bottom: 0.5rem; display: flex; align-items: center; padding: 0 0.5rem; gap: 0.35rem;">
                             <div style="width: 8px; height: 8px; border-radius: 50%; background: #6ee7b7;"></div>
-                            <div style="width: 24px; height: 4px; border-radius: 2px; background: #333538;"></div>
+                            <div style="width: 24px; height: 4px; border-radius: 2px; background: #3b475c;"></div>
                         </div>
                         <div style="font-size: 0.75rem; color: var(--text-tertiary); line-height: 1.35;">
                             Pitch-dark substrate with high-density sage & mint highlights.
@@ -7325,14 +7325,14 @@ def settings_view(
                     </button>
 
                     <!-- Light Option -->
-                    <button type="button" id="theme-card-light" onclick="applyThemePreference('light')" style="text-align: left; padding: 1rem; border-radius: 4px; background: var(--panel-inset); border: 2px solid var(--hairline); cursor: pointer; transition: all 150ms ease;">
+                    <button type="button" id="theme-card-light" onclick="applyThemePreference('light')" style="text-align: left; padding: 1rem; border-radius: 4px; background: var(--bg-raised); border: 2px solid var(--hairline); cursor: pointer; transition: all 150ms ease;">
                         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
                             <span style="font-family: 'IBM Plex Mono', monospace; font-size: 0.75rem; font-weight: 600; color: var(--text-primary); text-transform: uppercase;">Light Archival</span>
                             <span id="theme-check-light" style="color: var(--brass); font-weight: bold; font-size: 0.875rem; display: none;">✓</span>
                         </div>
-                        <div style="height: 24px; background: #fbfbfd; border-radius: 2px; border: 1px solid #d3c4b3; margin-bottom: 0.5rem; display: flex; align-items: center; padding: 0 0.5rem; gap: 0.35rem;">
+                        <div style="height: 24px; background: #f7f9fc; border-radius: 2px; border: 1px solid #cbd5e1; margin-bottom: 0.5rem; display: flex; align-items: center; padding: 0 0.5rem; gap: 0.35rem;">
                             <div style="width: 8px; height: 8px; border-radius: 50%; background: #1b6d4b;"></div>
-                            <div style="width: 24px; height: 4px; border-radius: 2px; background: #9c8f7f;"></div>
+                            <div style="width: 24px; height: 4px; border-radius: 2px; background: #94a3b8;"></div>
                         </div>
                         <div style="font-size: 0.75rem; color: var(--text-tertiary); line-height: 1.35;">
                             High-readability paper print mode optimized for daylight.
