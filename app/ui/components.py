@@ -723,6 +723,7 @@ def page_shell(
         }}
 
         .desktop-table {{ display: block; }}
+        .desktop-table th, .desktop-table td {{ padding: 0.7rem 0.55rem; }}
         .mobile-cards {{ display: none; }}
 
         .btn-secondary {{
@@ -1178,12 +1179,19 @@ def page_shell(
                 gap: 0.35rem;
             }}
 
-            .nav-right .username {{
+            .nav-right .username,
+            .nav-right .avatar,
+            .nav-right .avatar-placeholder {{
                 display: none;
             }}
 
-            .desktop-table {{ display: none; }}
-            .mobile-cards {{ display: flex; flex-direction: column; gap: 0.75rem; }}
+            .nav-shell-left .tag {{
+                padding: 0.12rem 0.35rem;
+                font-size: 0.625rem;
+            }}
+
+            .desktop-table {{ display: none !important; }}
+            .mobile-cards {{ display: flex !important; flex-direction: column; gap: 0.75rem; }}
 
             .rewards-perk-grid {{
                 grid-template-columns: 1fr !important;
@@ -1713,8 +1721,9 @@ def dashboard_view(
         if getattr(j, "repo_url", None)
     )
 
-    # Build job history rows
+    # Build job history rows (desktop table) + stacked cards (mobile <= 768px)
     rows_html = ""
+    mobile_cards_html = ""
     for job in past_jobs:
         job_id = sanitize_text(str(job.id))
         repo_url = sanitize_text(job.repo_url)
@@ -1770,25 +1779,28 @@ def dashboard_view(
             total_milestones = max(1, total_milestones)
             pct = int((verified_count / total_milestones) * 100)
             if verified_count == total_milestones:
-                progress_badge = f'<span class="badge badge-teal" style="font-family: \'IBM Plex Mono\', monospace; font-size: 0.75rem;"><span class="chip-dot teal"></span> {verified_count}/{total_milestones} VERIFIED</span>'
+                progress_badge = f'<span class="badge badge-teal" style="font-family: var(--font-mono); font-size: var(--text-sm); white-space: nowrap; gap: 0.35rem;"><span class="chip-dot teal"></span> {verified_count}/{total_milestones} done</span>'
             elif verified_count > 0:
-                progress_badge = f'<span class="badge badge-amber" style="font-family: \'IBM Plex Mono\', monospace; font-size: 0.75rem;"><span class="chip-dot amber"></span> {verified_count}/{total_milestones} VERIFIED</span>'
+                progress_badge = f'<span class="badge badge-amber" style="font-family: var(--font-mono); font-size: var(--text-sm); white-space: nowrap; gap: 0.35rem;"><span class="chip-dot amber"></span> {verified_count}/{total_milestones} done</span>'
             else:
-                progress_badge = f'<span class="badge badge-free" style="font-family: \'IBM Plex Mono\', monospace; font-size: 0.75rem;"><span class="chip-dot brass"></span> 0/{total_milestones} VERIFIED</span>'
+                progress_badge = f'<span class="badge badge-free" style="font-family: var(--font-mono); font-size: var(--text-sm); white-space: nowrap; gap: 0.35rem;"><span class="chip-dot brass"></span> 0/{total_milestones} done</span>'
         else:
-            progress_badge = '<span style="color: var(--text-tertiary); font-family: \'IBM Plex Mono\', monospace; font-size: 0.75rem;">—</span>'
+            progress_badge = '<span style="color: var(--text-tertiary); font-family: var(--font-mono); font-size: var(--text-sm);">—</span>'
 
         action_btn = ""
+        mobile_action_btn = ""
         if status == "completed":
-            action_btn = f'<a href="/report/{job_id}" class="btn btn-sm btn-primary">View Architecture Report</a>'
+            action_btn = f'<a href="/report/{job_id}" class="btn btn-sm btn-primary" style="white-space: nowrap;">View Architecture Report</a>'
+            mobile_action_btn = f'<a href="/report/{job_id}" class="btn btn-sm btn-primary" style="width: 100%; justify-content: center;">View Architecture Report</a>'
         elif status in ["running", "pending"]:
-            action_btn = f'<a href="/progress/{job_id}" class="btn btn-sm btn-secondary">Track Progress</a>'
+            action_btn = f'<a href="/progress/{job_id}" class="btn btn-sm btn-secondary" style="white-space: nowrap;">Track Progress</a>'
+            mobile_action_btn = f'<a href="/progress/{job_id}" class="btn btn-sm btn-secondary" style="width: 100%; justify-content: center;">Track Progress</a>'
         else:
             action_btn = f"""
             <div style="display: flex; align-items: center; justify-content: flex-end; gap: 0.5rem;">
                 <form action="/analyses/{job_id}/retry" method="POST" style="margin: 0; display: inline;">
-                    <button type="submit" class="btn btn-sm btn-secondary" style="color: var(--crimson); border-color: var(--crimson);">
-                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right: 0.25rem;">
+                    <button type="submit" class="btn btn-sm btn-danger" style="white-space: nowrap;">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right: 0.25rem; flex-shrink: 0;">
                             <polyline points="1 4 1 10 7 10"></polyline>
                             <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path>
                         </svg>
@@ -1796,6 +1808,17 @@ def dashboard_view(
                     </button>
                 </form>
             </div>
+            """
+            mobile_action_btn = f"""
+            <form action="/analyses/{job_id}/retry" method="POST" style="margin: 0; width: 100%;">
+                <button type="submit" class="btn btn-sm btn-danger" style="width: 100%; justify-content: center;">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right: 0.25rem; flex-shrink: 0;">
+                        <polyline points="1 4 1 10 7 10"></polyline>
+                        <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path>
+                    </svg>
+                    Retry Analysis Job
+                </button>
+            </form>
             """
 
         repo_error_html = ""
@@ -1848,15 +1871,29 @@ def dashboard_view(
                     <span>{repo_display}</span>
                     {repeated_badge}
                 </div>
-                <div style="font-family: 'IBM Plex Mono', monospace; font-size: 0.75rem; color: var(--text-tertiary);">{repo_url}</div>
+                <div style="font-family: var(--font-mono); font-size: var(--text-sm); color: var(--text-tertiary);">{repo_url}</div>
                 {repo_error_html}
             </td>
             <td><span class="badge {status_badge_class}">{status.upper()}</span></td>
             <td>{progress_badge}</td>
-            <td style="color: var(--text-secondary); font-family: 'IBM Plex Mono', monospace; font-size: 0.75rem;">{created_at}</td>
-            <td style="color: var(--text-secondary); font-family: 'IBM Plex Mono', monospace; font-size: 0.75rem;">{duration_str}</td>
+            <td style="color: var(--text-secondary); font-family: var(--font-mono); font-size: var(--text-xs); line-height: 1.35;">{created_at}</td>
+            <td style="color: var(--text-secondary); font-family: var(--font-mono); font-size: var(--text-xs); white-space: nowrap;">{duration_str}</td>
             <td style="text-align: right;">{action_btn}</td>
         </tr>
+        """
+
+        mobile_border = "border-color: var(--danger-border);" if status == "failed" else ""
+        mobile_cards_html += f"""
+        <div style="background: var(--bg-raised); border: 1px solid var(--border-default); {mobile_border} border-radius: var(--radius-sm); padding: var(--space-4);">
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); margin-bottom: var(--space-2);">
+                <strong style="font-size: var(--text-base); color: var(--text-primary); word-break: break-word;">{repo_display}</strong>
+                <span class="badge {status_badge_class}" style="flex-shrink: 0;">{status.upper()}</span>
+            </div>
+            <div style="font-family: var(--font-mono); font-size: var(--text-xs); color: var(--text-tertiary); margin-bottom: var(--space-2); word-break: break-all;">{created_at}</div>
+            {f'<div style="margin-bottom: var(--space-2);">{progress_badge}</div>' if status == "completed" else ''}
+            {f'<div style="font-size: var(--text-xs); color: var(--danger); margin-bottom: var(--space-3); line-height: 1.4;">{sanitize_text(str(getattr(job, "error_message", "") or "Analysis stopped."))}</div>' if status == "failed" else ''}
+            {mobile_action_btn}
+        </div>
         """
 
     if not past_jobs:
@@ -1878,14 +1915,14 @@ def dashboard_view(
         """
     else:
         history_content = f"""
-        <div class="table-responsive">
+        <div class="desktop-table table-responsive">
             <table>
                 <thead>
                     <tr>
-                        <th>Repository Specification</th>
+                        <th>Repo</th>
                         <th>Status</th>
-                        <th>Learning Progress</th>
-                        <th>Submitted (UTC)</th>
+                        <th>Progress</th>
+                        <th>Submitted</th>
                         <th>Duration</th>
                         <th style="text-align: right;">Action</th>
                     </tr>
@@ -1894,6 +1931,9 @@ def dashboard_view(
                     {rows_html}
                 </tbody>
             </table>
+        </div>
+        <div class="mobile-cards">
+            {mobile_cards_html}
         </div>
         """
 
@@ -1909,7 +1949,7 @@ def dashboard_view(
             <h1 style="font-size: 2.25rem; font-weight: 500; letter-spacing: -0.02em; margin-bottom: 0.5rem;">
                 Root-Cause Analysis Ledger
             </h1>
-            <p style="color: var(--text-secondary); font-size: 0.95rem; line-height: 1.5;">
+            <p style="color: var(--text-secondary); font-size: var(--text-base); line-height: 1.5;">
                 Submit version-controlled source archives to initiate deep commit and change history analysis, chronological tier synthesis, and automated root-cause change tracking.
             </p>
         </div>
